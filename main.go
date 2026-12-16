@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"io/fs"
 	"log/slog"
 	"net/http"
 
@@ -31,7 +32,14 @@ func main() {
 
 	// Setup HTTP routes
 	mux := http.NewServeMux()
-	
+
+	webAssets, err := fs.Sub(templates.FS, "web/assets")
+	if err != nil {
+		slog.Error("Failed to load UI assets", "err", err)
+		return
+	}
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(webAssets))))
+
 	// System routes
 	mux.HandleFunc("GET /{$}", systemHandler.HandleRoot)
 	mux.HandleFunc("GET /config", systemHandler.HandleConfig)
@@ -39,7 +47,7 @@ func main() {
 	mux.HandleFunc("POST /apply", systemHandler.HandleApply)
 	mux.HandleFunc("POST /poweroff", systemHandler.HandlePoweroff)
 	mux.HandleFunc("POST /reboot", systemHandler.HandleReboot)
-	
+
 	// Immich routes
 	mux.HandleFunc("GET /status", immichHandler.HandleStatus)
 	mux.HandleFunc("POST /stop", immichHandler.HandleStop)
@@ -48,7 +56,7 @@ func main() {
 	mux.HandleFunc("POST /email", immichHandler.HandleEmailPost)
 	mux.HandleFunc("POST /mlmodel", immichHandler.HandleMLModelPost)
 	mux.HandleFunc("POST /oauth", immichHandler.HandleOAuthPost)
-	
+
 	// Backup routes
 	mux.HandleFunc("GET /disks", backupHandler.HandleGetDisks)
 	mux.HandleFunc("POST /backup", backupHandler.HandleBackup)

@@ -65,7 +65,13 @@ func (h *SystemHandler) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/config.html", "web/oauth_form.html")
+	tmpl, err := htmltemplate.ParseFS(
+		h.templates,
+		"web/config.html",
+		"web/oauth_form.html",
+		"web/email_form.html",
+		"web/ml_form.html",
+	)
 	if err != nil {
 		slog.Error("| Error rendering config template |", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -180,7 +186,6 @@ func (h *SystemHandler) HandleSave(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-
 	tmpl, err := htmltemplate.ParseFS(h.templates, "web/save.html")
 	if err != nil {
 		slog.Error("| Error rendering save template |", "err", err)
@@ -247,4 +252,3 @@ func (h *SystemHandler) HandleReboot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to execute reboot", http.StatusInternalServerError)
 	}
 }
-

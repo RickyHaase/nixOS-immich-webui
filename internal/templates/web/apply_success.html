@@ -3,34 +3,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Configuration Applied - nixmich webui</title>
-    <style>
-        nav {
-            margin-bottom: 16px;
-            padding: 8px 0;
-            border-bottom: 1px solid #ddd;
-        }
-
-        nav a {
-            margin-right: 12px;
-            text-decoration: none;
-            color: #0066cc;
-        }
-
-        nav a:hover {
-            text-decoration: underline;
-        }
-    </style>
+    <meta name="theme-color" content="#f5f6fa">
+    <title>Configuration applied - nixmich</title>
+    <link rel="stylesheet" href="/static/ui.css">
 </head>
 <body>
-    <h1>Success</h1>
+    <header class="app-header">
+        <div class="header-inner">
+            <a class="brand" href="/">
+                <span class="brand-mark" aria-hidden="true">n</span>
+                <span>nixmich</span>
+            </a>
+            <nav class="primary-nav" aria-label="Main navigation">
+                <a href="/">Dashboard</a>
+                <a href="/config">Configuration</a>
+            </nav>
+            <span class="header-caption">Immich server management</span>
+        </div>
+    </header>
 
-    <nav>
-        <a href="/">Main</a>
-        <a href="/config">Configuration</a>
-    </nav>
+    <main class="page">
+        <div class="page-heading">
+            <p class="eyebrow">System update</p>
+            <h1>Configuration applied</h1>
+            <p class="page-description">The NixOS rebuild completed successfully and your configuration is active.</p>
+        </div>
 
-    <p>Rebuild completed successfully. Your NixOS configuration has been applied.</p>
-    <p><a href="/config">Return to Configuration</a> | <a href="/">Return to Main</a></p>
+        <section class="panel">
+            <div class="alert alert-success" role="status">Your server is now running with the updated configuration.</div>
+            <div class="button-row">
+                <a class="button button-primary" href="/config">Return to configuration</a>
+                <a class="button" href="/">Go to dashboard</a>
+            </div>
+        </section>
+    </main>
 </body>
 </html>

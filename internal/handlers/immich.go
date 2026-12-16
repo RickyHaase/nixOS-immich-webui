@@ -127,7 +127,7 @@ func (h *ImmichHandler) HandleEmailPost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := tmpl.Execute(w, emailData); err != nil {
+	if err := tmpl.ExecuteTemplate(w, "email_form", emailData); err != nil {
 		slog.Error("| Error executing email form template |", "err", err)
 		http.Error(w, "Failed to render email form", http.StatusInternalServerError)
 		return
@@ -184,7 +184,7 @@ func (h *ImmichHandler) HandleMLModelPost(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := tmpl.Execute(w, mlData); err != nil {
+	if err := tmpl.ExecuteTemplate(w, "ml_form", mlData); err != nil {
 		slog.Error("| Error executing ML model form template |", "err", err)
 		http.Error(w, "Failed to render ML model form", http.StatusInternalServerError)
 		return
