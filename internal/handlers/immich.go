@@ -170,11 +170,11 @@ func (h *ImmichHandler) HandleMLModelPost(w http.ResponseWriter, r *http.Request
 
 	// Create struct for template data
 	mlData := struct {
-		ModelName string
-		Saved     bool
+		MLModel string
+		Saved   bool
 	}{
-		ModelName: immich.MachineLearning.Clip.ModelName,
-		Saved:     true,
+		MLModel: immich.MachineLearning.Clip.ModelName,
+		Saved:   true,
 	}
 
 	tmpl, err := htmltemplate.ParseFS(h.templates, "web/ml_form.html")

@@ -74,15 +74,13 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := r.ParseForm()
+	selectedDisk, verifyChecksum, err := parseBackupForm(r)
 	if err != nil {
 		slog.Error("| Error parsing backup form submission |", "err", err)
 		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
 		return
 	}
 
-	selectedDisk := r.FormValue("select-disk")
-	verifyChecksum := r.FormValue("verify-backup") == "true"
 	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum)
 
 	// Validate disk selection
@@ -127,6 +125,14 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html")
 	w.Write([]byte(htmlResponse))
+}
+
+func parseBackupForm(r *http.Request) (string, bool, error) {
+	if err := r.ParseForm(); err != nil {
+		return "", false, err
+	}
+
+	return r.FormValue("select-disk"), r.FormValue("verify-backup") == "true", nil
 }
 
 // HandleGetBackupStatus returns backup status information with current state
