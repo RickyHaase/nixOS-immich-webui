@@ -21,7 +21,7 @@ There will also be a full [Cloudflare Tunnel + OAuth guide](./cloudflare.md) cre
 4. Queued up nixos config
     - with monitor and internet still connected, login to the account you setup during the install
     - open terminal and switch to root with `sudo su`
-    - change to nixos config dir `cd etc/nixos`
+    - change to nixos config dir `cd /etc/nixos`
     - create `admin.nix` with the `git` package ([see example admin.nix](../../example/etc/nixos/admin.nix)) (NOTE: if not using a Desktop Environment and you only have the console, including `tmux` at this time is a good idea)
     - edit `configuration.nix` to import `admin.nix` ([see example configuration.nix](../../example/etc/nixos/configuration.nix.md))
     - run `nixos-rebuild switch` to get the new package
@@ -35,16 +35,12 @@ There will also be a full [Cloudflare Tunnel + OAuth guide](./cloudflare.md) cre
     - comment out the line is zfs.nix that imports pool "tank": `# boot.zfs.extraPools = [ "tank" ];`
     - run `nixos-rebuild switch` to enable the new configurations/packages (go and ZFS)
 5. Prepared nixmich binary
-  - switch back to the terminal in the git repo (or navigate there if only using one terminal)
-  - run `go build .`
-  - create dir in /root for nixmich to live: `mkdir ~/nixmich-prod`
-  - move the newly made binary into the diectory and rename it `nixmich`: `mv nixOS-immich-webui ~/nixmich-prod/nixmich`
-  - confirm binary runs in new location: `~/nixmich-prod/nixmich`
-  - there should be a log indicating that the server started. It won't be reachable yet (firewall not configured) so just `ctrl + c` to stop process
+  - build on the development station, not the test server: `CGO_ENABLED=0 go build -o nixmich .`
+  - copy the binary to the test server: `scp nixmich labadmin@<test-vm>:/tmp/nixmich`
+  - install it at the path expected by `system.nix`: `ssh -t labadmin@<test-vm> 'sudo install -D -o root -g root -m 0755 /tmp/nixmich /root/nixmich-prod/nixmich'`
 6. Prepared ZFS datasets
   - NOTE: I had to reboot the system before `zpool create` would play nice. No issues after that.
-  - run `lsblk` to identify the name of the disk(s) being used in the ZFS pool. In this case, it's `nvme0n1`
-  - create zpool tank: `zpool create -o ashift=12 -o autotrim=on -f tank /dev/nvme0n1` (this command is device-specific so if you're not running a Samsung 990 EVO Plus, do some research to verify the correct "-o" args)
+  - identify the intended, empty storage disk and use its stable `/dev/disk/by-id/` path as described in [storage.md](storage.md). Do not use `-f` to bypass warnings or copy an example device path; `zpool create` writes to the selected device and can destroy data.
   - modify `zfs.nix` to auto-mount "tank" in the future by uncommenting the line `boot.zfs.extraPools = [ "tank" ];` (no necessary to rebuild at this time)
   - NOTE: at this time it's a good idea to open up the `storage.md` file from the setup docs in another terminal (or wherever on the same machine) to copy-paste commands over from it
   - create postgres dataset:
@@ -72,9 +68,9 @@ There will also be a full [Cloudflare Tunnel + OAuth guide](./cloudflare.md) cre
   - return to the `nixOS-immich-webui` project folder
   - copy the immich config files to their correct directories:
   ```
-  cp example/immich/immich-config.json /tank/immich/immich-config.json
-  cp example/immich/immich-compose/example.env /immich/immich-compose/.env
-  cp example/immich/immich-compose/docker-compose.yml /immich/immich-compose/docker-compose.yml
+  cp example/tank/immich/immich-config.json /tank/immich/immich-config.json
+  cp example/tank/immich-compose/example.env /tank/immich-compose/.env
+  cp example/tank/immich-compose/docker-compose.yml /tank/immich-compose/docker-compose.yml
   ```
 8. Applied remaining nixos config
   - modify configuration.nix per the remaining instruction in configuration.nix.md (include the remaining imports and comment out hostname and timezone)
@@ -96,4 +92,4 @@ NOTE: There was too much unexpected behavior when Gnome was enabled so I disable
 2. build the binary
 3. stop systemd service `systemctl stop nixmich`
 4. replace the binary  `/root/nixmich-prod/nixmich` with a new one (same name, same location)
-5. start the systemd service `systemct start nixmich`
+5. start the systemd service `systemctl start nixmich`

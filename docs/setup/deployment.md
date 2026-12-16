@@ -46,7 +46,8 @@ Follow the [Storage Setup Guide](storage.md) to:
 After completing storage setup, verify your datasets:
 ```bash
 zfs list
-# Should show: tank, tank/pgdata, tank/immich, tank/immich/library, tank/config-backups, tank/immich-config
+# Should include: tank, tank/pgdata, tank/immich, tank/immich/library,
+# tank/config-backups, and tank/immich-compose
 ```
 
 ## Step 3: NixOS Configuration
@@ -56,13 +57,15 @@ zfs list
 Copy the modular NixOS configuration files to your system:
 
 ```bash
-# Copy all configuration files from the project's example directory
-curl -L https://github.com/immich-app/nixOS-immich-webui/archive/refs/heads/main.tar.gz | tar -xz --strip-components=2 nixOS-immich-webui-main/example/etc/nixos/ -C /etc/nixos/
+# Download the repository examples to /tmp (no Git installation is required)
+curl -fsSL https://github.com/RickyHaase/nixOS-immich-webui/archive/refs/heads/main.tar.gz \
+  | tar -xzf - -C /tmp
+
+# Copy the NixOS modules; the remaining examples are used in Step 4
+sudo cp -r /tmp/nixOS-immich-webui-main/example/etc/nixos/. /etc/nixos/
 ```
 
-This copies both the `.nix` module files and the `nixconfig.json` configuration file.
-
-NOTE: this is an untested placeholder method of getting the files where they need to be
+This copies both the `.nix` module files and the `nixconfig.json` configuration file. Keep the extracted directory until you finish Step 4.
 
 ### Update configuration.nix
 
@@ -98,7 +101,7 @@ Edit `/etc/nixos/nixconfig.json` to customize your installation:
 ```json
 {
   "system": {
-    "timeZone": "America/New_York",  # Update to your timezone
+    "timeZone": "America/New_York",
     "autoUpgrade": false,
     "upgradeTime": "02:00",
     "upgradeLower": "02:30",
@@ -106,12 +109,18 @@ Edit `/etc/nixos/nixconfig.json` to customize your installation:
   },
   "remoteAccess": {
     "tailscale": {
-      "enable": false,  # Set to true if using Tailscale
-      "authKey": "tskey-auth-placeholder"  # Replace with your auth key
+      "enable": false,
+      "authKey": ""
+    },
+    "cloudflared": {
+      "enable": false,
+      "token": ""
     }
   }
 }
 ```
+
+This must be valid JSON (do not add comments). Leave remote access disabled until you have configured the corresponding credentials.
 
 Additionally, edit the hostname in `/etc/nixos/networking.nix`:
 
@@ -121,129 +130,49 @@ let
 in
 ```
 
-### Apply Configuration
-
-Test and apply the new configuration:
-
-```bash
-# Test the configuration
-nixos-rebuild test
-
-# If successful, apply permanently
-nixos-rebuild switch
-```
-
 > **⚠️ WARNING: INCOMPLETE DOCUMENTATION**
 >
-> The content below (Steps 4-5) has not yet been reviewed and is placeholder boilerplate code that may be incorrect. Additionally, Steps 3 & 4 may need to be reordered. Please proceed with caution and verify all commands before executing.
+> Complete Steps 4 and 5 before rebuilding. The example `system.nix` enables a service that expects the WebUI binary at `/root/nixmich-prod/nixmich`; switching before installing that binary will leave the service failing.
 
 ## Step 4: Immich Setup
 
-### Create Immich Directory
+After creating and mounting the ZFS datasets, copy the example files into the paths expected by `immich.nix` and the Compose file:
 
 ```bash
-# Immich config directory should already exist from ZFS dataset setup
-# If it doesn't exist, create it:
-mkdir -p /tank/immich-config
+sudo cp /tmp/nixOS-immich-webui-main/example/tank/immich-compose/docker-compose.yml /tank/immich-compose/
+sudo cp /tmp/nixOS-immich-webui-main/example/tank/immich-compose/example.env /tank/immich-compose/.env
+sudo cp /tmp/nixOS-immich-webui-main/example/tank/immich/immich-config.json /tank/immich/immich-config.json
+sudo chmod 600 /tank/immich-compose/.env
 ```
 
-### Copy Docker Configuration
-
-Copy the Immich Docker configuration files:
-
-```bash
-cp /path/to/nixOS-immich-webui/example/tank/immich-config/docker-compose.yml /tank/immich-config/
-```
-
-### Configure Environment Variables
-
-Create `/tank/immich-config/.env` with your configuration:
-
-```bash
-# Database
-DB_PASSWORD=postgres
-DB_USERNAME=postgres
-DB_DATABASE_NAME=immich
-
-# Upload Locations
-UPLOAD_LOCATION=/tank/immich/library
-DB_DATA_LOCATION=/tank/pgdata
-
-# Immich Version
-IMMICH_VERSION=release
-
-# If using GPU acceleration, uncomment and configure:
-# CUDA_VISIBLE_DEVICES=all
-```
-
-### Copy Immich Configuration
-
-Copy the Immich application configuration:
-
-```bash
-cp /path/to/nixOS-immich-webui/example/tank/immich-config/immich-config.json /tank/immich-config/
-```
-
-### Start Immich Services
-
-```bash
-# Start the Immich service
-systemctl start immich-app
-
-# Enable it to start on boot
-systemctl enable immich-app
-
-# Check status
-systemctl status immich-app
-```
+Edit `/tank/immich-compose/.env` and replace its example database password with a unique, strong value before starting Immich. Keep this file private; it contains credentials. The example values point the Compose volume at `/tank/immich` and the database at `/tank/pgdata`; keep them consistent with the dataset layout and `IMMICH_CONFIG_FILE` setting.
 
 ## Step 5: WebUI Deployment
 
-### Install the WebUI Binary
-
-Copy the nixOS-immich-webui binary to the root directory:
+Build the production binary on the development station, then copy and install it on the target server:
 
 ```bash
-cp /path/to/nixOS-immich-webui/nixos-immich-webui /root/
-chmod +x /root/nixos-immich-webui
+CGO_ENABLED=0 go build -o nixmich .
+TEST_VM=your-test-vm-hostname-or-IP
+ssh "labadmin@$TEST_VM" 'hostname'
+scp nixmich "labadmin@$TEST_VM:/tmp/nixmich"
+
+ssh -t "labadmin@$TEST_VM" \
+  'sudo install -D -o root -g root -m 0755 /tmp/nixmich /root/nixmich-prod/nixmich'
 ```
 
-### Configure as System Service (Optional)
+The `nixmich` systemd service is declared in `example/etc/nixos/system.nix`; it runs as root from `/root/nixmich-prod/nixmich`. The example `networking.nix` configures Caddy to proxy the UI on port `8080`.
 
-To run the WebUI as a systemd service, uncomment the service definition in `/etc/nixos/system.nix`:
-
-```nix
-systemd.services.webui = {
-    description = "NixOS-Immich WebUI Service";
-    after = [ "network.target" ];
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-        ExecStart = "/root/nixos-immich-webui";  # Update binary name if different
-        Restart = "always";
-        User = "root";
-        WorkingDirectory = "/root";
-        StandardOutput = "journal";
-        StandardError = "journal";
-    };
-};
-```
-
-Then rebuild and start the service:
+### Validate and activate the configuration
 
 ```bash
-nixos-rebuild switch
-systemctl start webui
-systemctl enable webui
+sudo nixos-rebuild test
+sudo nixos-rebuild switch
+systemctl status immich-app nixmich
+journalctl -u nixmich -n 50 --no-pager
 ```
 
-### Manual Startup
-
-Alternatively, run the WebUI manually:
-
-```bash
-cd /root
-./nixos-immich-webui
-```
+The example NixOS modules define both `immich-app` and `nixmich` systemd services.
 
 ## Step 6: First Access and Configuration
 
@@ -281,7 +210,7 @@ docker ps
 
 # Service status
 systemctl status immich-app
-systemctl status webui  # If configured as service
+systemctl status nixmich
 
 # Network connectivity
 ping immich.local  # From another device on the network
@@ -302,6 +231,7 @@ ping immich.local  # From another device on the network
 
 **WebUI admin panel not accessible**
 - Verify Caddy is running: `systemctl status caddy`
+- Verify the WebUI service: `systemctl status nixmich`
 - Check port 8080 is open: `ss -tlnp | grep 8080`
 
 **Configuration changes not applying**
@@ -312,7 +242,7 @@ ping immich.local  # From another device on the network
 
 Check these logs for debugging:
 - Immich: `journalctl -u immich-app`
-- WebUI: `journalctl -u webui` (if service) or check terminal output
+- WebUI: `journalctl -u nixmich`
 - Caddy: `journalctl -u caddy`
 - Docker: `journalctl -u docker`
 
@@ -330,10 +260,11 @@ After successful deployment:
 - **NixOS Config**: `/etc/nixos/`
   - `nixconfig.json`: User-configurable settings
   - `*.nix`: Modular configuration files
-- **Immich App**: `/tank/immich-config/`
-- **WebUI Binary**: `/root/nixos-immich-webui`
+- **Immich Compose**: `/tank/immich-compose/`
+- **Immich Configuration**: `/tank/immich/immich-config.json`
+- **WebUI Binary**: `/root/nixmich-prod/nixmich`
 - **Photo Storage**: `/tank/immich/library/`
 - **Database**: `/tank/pgdata/`
-- **Config Backup**: `/tank/immich-config/`
+- **Config Backup**: `/tank/config-backups/`
 
 Your NixOS Immich WebUI system is now ready for use!
