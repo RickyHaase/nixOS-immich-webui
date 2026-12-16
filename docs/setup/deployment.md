@@ -25,8 +25,6 @@ The deployment process follows these main steps:
 4. **Immich Setup**: Configure Docker containers and services
 5. **WebUI Deployment**: Install and run the management interface
 
-NOTE: Steps 3-5 should be replaced by a single step that involves downloading the binary and running it with an arguement for "install/setup"
-
 ## Step 1: System Setup
 
 Follow the [System Setup Guide](system.md) to:
@@ -61,11 +59,18 @@ Copy the modular NixOS configuration files to your system:
 curl -fsSL https://github.com/RickyHaase/nixOS-immich-webui/archive/refs/heads/main.tar.gz \
   | tar -xzf - -C /tmp
 
-# Copy the NixOS modules; the remaining examples are used in Step 4
-sudo cp -r /tmp/nixOS-immich-webui-main/example/etc/nixos/. /etc/nixos/
+# Keep modules in a subdirectory: NixOS 26.05 can treat /etc/nixos/system.nix
+# as a system configuration rather than as an imported module.
+sudo mkdir -p /etc/nixos/modules
+sudo cp -r /tmp/nixOS-immich-webui-main/example/etc/nixos/. /etc/nixos/modules/
+
+# The WebUI reads /etc/nixos/nixconfig.json; Nix modules read it relative to
+# their directory. Use a symlink so both paths always refer to the same file.
+sudo cp /etc/nixos/modules/nixconfig.json /etc/nixos/nixconfig.json
+sudo ln -sfn ../nixconfig.json /etc/nixos/modules/nixconfig.json
 ```
 
-This copies both the `.nix` module files and the `nixconfig.json` configuration file. Keep the extracted directory until you finish Step 4.
+These commands place the NixOS modules under `/etc/nixos/modules` and make the JSON settings available both to Nix and to the WebUI. Keep the extracted directory until you finish Step 4.
 
 ### Update configuration.nix
 
@@ -77,12 +82,12 @@ Edit `/etc/nixos/configuration.nix` to add the required imports. Add these lines
     ./hardware-configuration.nix
 
     # Add these modules:
-    ./system.nix
-    ./zfs.nix
-    ./admin.nix
-    ./networking.nix
-    ./immich.nix
-    # ./remoteaccess.nix  # Uncomment later if needed
+    ./modules/system.nix
+    ./modules/zfs.nix
+    ./modules/admin.nix
+    ./modules/networking.nix
+    ./modules/immich.nix
+    # ./modules/remoteaccess.nix  # Uncomment later if needed
   ];
 
 }
@@ -130,7 +135,7 @@ let
 in
 ```
 
-> **⚠️ WARNING: INCOMPLETE DOCUMENTATION**
+> **Service start order**
 >
 > Complete Steps 4 and 5 before rebuilding. The example `system.nix` enables a service that expects the WebUI binary at `/root/nixmich-prod/nixmich`; switching before installing that binary will leave the service failing.
 

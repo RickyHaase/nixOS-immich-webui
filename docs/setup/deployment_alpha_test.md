@@ -28,10 +28,16 @@ There will also be a full [Cloudflare Tunnel + OAuth guide](./cloudflare.md) cre
     - open a new terminal and clone the git repo into the standard user's home folder `git clone https://github.com/RickyHaase/nixOS-immich-webui`
     - cd into the newly created project directory. In my case, I needed to pull a different branch so I did so `git checkout -b v0.1.0-alpha.3-dev origin/v0.1.0-alpha.3-dev`
     - switch to root `sudo su`
-    - copy the example .nix files into the nixos dir `cp -r example/etc/nixos/* /etc/nixos`
+    - copy the example modules into `/etc/nixos/modules` (keeping `system.nix` out of the config root avoids NixOS 26.05 selecting it as the system configuration):
+      ```
+      mkdir -p /etc/nixos/modules
+      cp -r example/etc/nixos/. /etc/nixos/modules/
+      cp /etc/nixos/modules/nixconfig.json /etc/nixos/nixconfig.json
+      ln -sfn ../nixconfig.json /etc/nixos/modules/nixconfig.json
+      ```
     - switch back to the terminal in /etc/nixos (or navigate there if it's closed)
     - modify the new admin.nix to only include what is needed/wanted (git, go, tmux, etc.)
-    - add ZFS import in `configuration.nix` file (there should be `./hardware-configuration.nix`, `./admin.nix`, and `./zfs.nix` in imports). No other imports or changes should be applied to `configuration.nix` just yet.
+    - add ZFS import in `configuration.nix` file (there should be `./hardware-configuration.nix`, `./modules/admin.nix`, and `./modules/zfs.nix` in imports). No other imports or changes should be applied to `configuration.nix` just yet.
     - comment out the line is zfs.nix that imports pool "tank": `# boot.zfs.extraPools = [ "tank" ];`
     - run `nixos-rebuild switch` to enable the new configurations/packages (go and ZFS)
 5. Prepared nixmich binary

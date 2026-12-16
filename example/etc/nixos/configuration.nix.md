@@ -15,15 +15,17 @@ In your `/etc/nixos/configuration.nix` file, add the following imports to the `i
     ./hardware-configuration.nix
 
     # Add these:
-    ./system.nix
-    ./zfs.nix
-    ./admin.nix
-    ./networking.nix
-    ./immich.nix
-    ./remoteaccess.nix
+    ./modules/system.nix
+    ./modules/zfs.nix
+    ./modules/admin.nix
+    ./modules/networking.nix
+    ./modules/immich.nix
+    ./modules/remoteaccess.nix
   ];
 }
 ```
+
+Keep the example modules under `/etc/nixos/modules/`. On NixOS 26.05, a root-level `/etc/nixos/system.nix` may be treated as the system configuration by `nixos-rebuild`. The WebUI reads `/etc/nixos/nixconfig.json`, while the modules read `./nixconfig.json`; symlink `/etc/nixos/modules/nixconfig.json` to `../nixconfig.json` so they share the same settings.
 
 ### 2.  Hostname Configuration
 
