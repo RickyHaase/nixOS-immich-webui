@@ -119,10 +119,10 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// Return immediately with "backup started" message that triggers status polling
-	htmlResponse := `<div class="alert alert-success"
+	htmlResponse := `<div class="alert alert-success" role="status"
 	                      hx-get="/backupstatus" hx-trigger="load delay:500ms" hx-target="#backup-status" hx-swap="innerHTML">
-		<strong>Backup Started!</strong><br>
-		The backup is now running in the background. Progress will be shown below.
+		<strong>Backup started</strong>
+		<p>The backup is running in the background. Progress will appear below.</p>
 	</div>`
 
 	w.Header().Set("Content-Type", "text/html")

@@ -1,15 +1,17 @@
-<label for="select-disk">Select Disk:</label>
-<select name="select-disk" id="select-disk" hx-get="/disks" hx-trigger="load">
-	<option>Loading disks...</option>
-</select>
-<button id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
-<button id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>
-<br><small>Select backup disk from list. In order for a disk to be eligible, it must be connected via USB and have a partition formatted exFAT.</small>
+<div class="field">
+	<label for="select-disk">Backup drive</label>
+	<select name="select-disk" id="select-disk" hx-get="/disks" hx-trigger="load">
+		<option>Loading drives...</option>
+	</select>
+	<span class="field-hint">Connect a USB drive with an exFAT partition.</span>
+</div>
+<div class="form-actions">
+	<button class="button" id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh drives</button>
+	<button class="button button-primary" id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start backup</button>
+</div>
 
 <!-- Backup result message (shows "Backup Started!" when backup begins) -->
 <div id="backup-result"></div>
 
 <!-- Backup status - loads once, then polling controlled by response -->
-<div id="backup-status" hx-get="/backupstatus" hx-trigger="load" hx-swap="innerHTML">
-	<!-- Status will be loaded here -->
-</div>
+<div id="backup-status" hx-get="/backupstatus" hx-trigger="load" hx-swap="innerHTML"></div>

@@ -1,80 +1,81 @@
 {{if .State.InProgress}}
 <!-- Backup is in progress - this div will replace itself every 2 seconds -->
-<div class="alert" hx-get="/backupstatus" hx-trigger="every 2s" hx-swap="outerHTML">
+<section class="alert backup-status" aria-label="Backup progress" hx-get="/backupstatus" hx-trigger="every 2s" hx-swap="outerHTML">
 	<div class="panel-heading">
-		<div><strong>Backup status:</strong> <span class="status-value">{{.State.Status}}</span></div>
-	</div>
-
-	<div>
-		<strong>Current step:</strong> {{.State.CurrentStep}}
+		<div>
+			<h2>Backup in progress</h2>
+			<p>{{.State.CurrentStep}}</p>
+		</div>
+		<span class="status-chip">{{.State.Status}}</span>
 	</div>
 
 	<div class="progress-track" role="progressbar" aria-valuenow="{{.State.ProgressPercent}}" aria-valuemin="0" aria-valuemax="100" aria-label="Backup progress">
-			<div class="progress-value" style="width: {{.State.ProgressPercent}}%">
-				<span>{{.State.ProgressPercent}}%</span>
-			</div>
+		<div class="progress-value" style="width: {{.State.ProgressPercent}}%">
+			<span>{{.State.ProgressPercent}}%</span>
+		</div>
 	</div>
 
 	{{if gt .State.TotalFiles 0}}
-	<div class="field-hint">
-		Files: {{.State.ProcessedFiles}} / {{.State.TotalFiles}}
-	</div>
+	<p class="field-hint">Files: {{.State.ProcessedFiles}} / {{.State.TotalFiles}}</p>
 	{{else if gt .State.ProcessedFiles 0}}
-	<div class="field-hint">
-		Files processed: {{.State.ProcessedFiles}}
-	</div>
+	<p class="field-hint">Files processed: {{.State.ProcessedFiles}}</p>
 	{{end}}
 
 	{{if .State.ErrorMessage}}
-	<div class="alert alert-error">
+	<div class="alert alert-error" role="alert">
 		<strong>Error:</strong> {{.State.ErrorMessage}}
 	</div>
 	{{end}}
-</div>
+</section>
 
 {{else if eq .State.Status "complete"}}
 <!-- Backup just completed - show for a moment, then refresh once more to show idle state -->
-<div class="alert alert-success" hx-get="/backupstatus" hx-trigger="after 3s" hx-swap="outerHTML">
+<div class="alert alert-success" role="status" hx-get="/backupstatus" hx-trigger="after 3s" hx-swap="outerHTML">
 	<strong>✓ Backup Completed Successfully!</strong>
 </div>
 
 {{else if eq .State.Status "error"}}
 <!-- Backup failed - static display, no polling -->
-<div class="alert alert-error">
-	<strong>✗ Backup Failed</strong><br>
+<div class="alert alert-error" role="alert">
+	<strong>✗ Backup failed</strong>
 	{{if .State.ErrorMessage}}
-	Error: {{.State.ErrorMessage}}
+	<p>{{.State.ErrorMessage}}</p>
 	{{end}}
 </div>
 
 {{else}}
 <!-- Idle state - show last backup info if available, no polling -->
-<div>
 {{if .LastBackup}}
 	<div class="alert">
-		<div>
-			<strong>Last Backup:</strong> {{.LastBackup.Timestamp.Format "2006-01-02 15:04:05"}}
-		</div>
-		<div class="field-hint">
-			Status:
+		<div class="panel-heading">
+			<div>
+				<h2>Last backup</h2>
+				<p>{{.LastBackup.Timestamp.Format "2006-01-02 15:04:05"}}</p>
+			</div>
 			{{if eq .LastBackup.Status "success"}}
-				<span class="status-value text-success">✓ Success</span>
+				<span class="status-chip text-success">Success</span>
 			{{else}}
-				<span class="status-value text-error">✗ Failed</span>
+				<span class="status-chip text-error">Failed</span>
+			{{end}}
+		</div>
+
+		<dl class="data-list">
+			<dt>Duration</dt>
+			<dd>{{.LastBackup.DurationSec}} seconds</dd>
+			{{if gt .LastBackup.FilesBackedUp 0}}
+			<dt>Files backed up</dt>
+			<dd>{{.LastBackup.FilesBackedUp}}</dd>
 			{{end}}
 			{{if .LastBackup.ErrorMessage}}
-				<br>Error: {{.LastBackup.ErrorMessage}}
+			<dt>Error</dt>
+			<dd class="text-error">{{.LastBackup.ErrorMessage}}</dd>
 			{{end}}
-			<br>Duration: {{.LastBackup.DurationSec}} seconds
-			{{if gt .LastBackup.FilesBackedUp 0}}
-				<br>Files: {{.LastBackup.FilesBackedUp}}
-			{{end}}
-		</div>
+		</dl>
 	</div>
 {{else}}
-	<div class="alert alert-warning">
-		<strong>No backups have been performed yet.</strong>
+	<div class="alert alert-warning" role="status">
+		<strong>No backups yet</strong>
+		<p>Connect an eligible USB drive to create your first backup.</p>
 	</div>
 {{end}}
-</div>
 {{end}}
