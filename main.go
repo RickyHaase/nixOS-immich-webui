@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/RickyHaase/nixOS-immich-webui/internal/handlers"
 	"github.com/RickyHaase/nixOS-immich-webui/internal/services"
@@ -62,8 +63,13 @@ func main() {
 	mux.HandleFunc("POST /backup", backupHandler.HandleBackup)
 	mux.HandleFunc("GET /backupstatus", backupHandler.HandleGetBackupStatus)
 
-	slog.Info("Server started at http://localhost:8000")
-	if err := http.ListenAndServe("localhost:8000", mux); err != nil {
+	listenAddress := os.Getenv("NIXMICH_LISTEN_ADDR")
+	if listenAddress == "" {
+		listenAddress = "localhost:8000"
+	}
+
+	slog.Info("Server started", "address", listenAddress)
+	if err := http.ListenAndServe(listenAddress, mux); err != nil {
 		slog.Error("Server failed", "err", err)
 	}
 }
