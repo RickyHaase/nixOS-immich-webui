@@ -50,6 +50,7 @@ The canonical types are defined in `internal/services/backup.go` and persisted t
 ## High-level Backup Workflow
 
 1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService` to start an asynchronous job. If a backup is already running, the handler returns an error message.
+   The form submits `select-disk`; the optional `verify-backup` checkbox is `true` when checked and absent otherwise.
 2. `BackupService` launches a goroutine and sets `BackupState` to `mounting`.
 3. The service mounts the disk (ideally via `udisksctl` or a wrapper); only exFAT partitions are eligible. On failure, set error state and record history entry.
 4. Create a destination directory `immich-server-backup/YYYY-MM-DD_HHMMSS/`. Inside create `config/` and `library/`.

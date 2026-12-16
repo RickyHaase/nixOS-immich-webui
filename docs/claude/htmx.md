@@ -91,6 +91,7 @@ Templates & fragment shape stability
 ------------------------------------
 - Keep fragment HTML shapes stable. If you change the element IDs or wrapper structure, update both templates and client code (`hx-target` selectors).
 - Put HTMX fragments in `internal/templates/web/` and name them clearly (e.g., `backup_status.html`, `email_form.html`).
+- Shared forms rendered on full pages and HTMX responses must receive the same view-model fields. The CLIP model fragment uses `MLModel` in both contexts.
 
 Loading indicators and UX
 -------------------------
