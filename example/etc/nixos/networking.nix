@@ -42,10 +42,10 @@ in
   # Caddy (reverse proxy)
   services.caddy.enable = true;
   services.caddy = {
-    virtualHosts."http://${hostName}.local:80".extraConfig = ''
+    virtualHosts.":80".extraConfig = ''
       reverse_proxy http://localhost:2283
     '';
-    virtualHosts."http://${hostName}.local:8080".extraConfig = ''
+    virtualHosts.":8080".extraConfig = ''
       reverse_proxy http://localhost:8000
     '';
   };

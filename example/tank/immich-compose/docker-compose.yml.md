@@ -1,6 +1,6 @@
 # Immich Docker Configuration
 
-This directory contains the Docker Compose configuration for running Immich. These files should be placed in `/tank/immich-config/` on your target system (on the ZFS dataset for backup protection).
+This directory contains the Docker Compose configuration for running Immich. These files should be placed in `/tank/immich-compose/` on your target system (on the ZFS dataset for backup protection).
 
 ## Setup Instructions
 
@@ -8,12 +8,12 @@ This directory contains the Docker Compose configuration for running Immich. The
 
 Copy the docker-compose.yml to your Immich application directory:
 ```bash
-cp docker-compose.yml /tank/immich-config/
+cp docker-compose.yml /tank/immich-compose/
 ```
 
 ### 2. Create Environment File
 
-Create `/tank/immich-config/.env` with your configuration:
+Create `/tank/immich-compose/.env` with your configuration:
 ```bash
 # Database Configuration
 DB_PASSWORD=postgres
@@ -35,14 +35,14 @@ IMMICH_VERSION=release
 
 The configuration expects this directory structure:
 ```
-/tank/immich-config/
+/tank/immich-compose/
 ├── docker-compose.yml
 ├── .env
 └── (optional hwaccel files)
 
 /tank/immich/library/     # Photo storage (ZFS dataset)
 /tank/pgdata/             # Database storage (ZFS dataset)
-/tank/immich-config/      # Config backup location
+/tank/config-backups/     # Configuration backup location
 ```
 
 ### 4. Starting Immich
@@ -62,6 +62,7 @@ systemctl status immich-app
 ## Configuration Notes
 
 - The docker-compose.yml uses environment variables from `.env`
+- Immich publishes port 2283 on loopback only; remote clients must use Caddy on port 80.
 - Storage locations map to ZFS datasets for data protection
 - Database includes vector extension for ML features
 - Redis provides caching for better performance

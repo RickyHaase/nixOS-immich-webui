@@ -46,7 +46,7 @@ Follow the [Storage Setup Guide](storage.md) to:
 After completing storage setup, verify your datasets:
 ```bash
 zfs list
-# Should show: tank, tank/pgdata, tank/immich, tank/immich/library, tank/config-backups, tank/immich-config
+# Should show: tank, tank/pgdata, tank/immich, tank/immich/library, tank/config-backups, tank/immich-compose
 ```
 
 ## Step 3: NixOS Configuration
@@ -133,6 +133,8 @@ nixos-rebuild test
 nixos-rebuild switch
 ```
 
+The example networking module uses host-agnostic Caddy sites on ports `80` and `8080`, so both services can be reached by the server's IP address without hostname-specific routing.
+
 > **⚠️ WARNING: INCOMPLETE DOCUMENTATION**
 >
 > The content below (Steps 4-5) has not yet been reviewed and is placeholder boilerplate code that may be incorrect. Additionally, Steps 3 & 4 may need to be reordered. Please proceed with caution and verify all commands before executing.
@@ -144,7 +146,7 @@ nixos-rebuild switch
 ```bash
 # Immich config directory should already exist from ZFS dataset setup
 # If it doesn't exist, create it:
-mkdir -p /tank/immich-config
+mkdir -p /tank/immich-compose
 ```
 
 ### Copy Docker Configuration
@@ -152,12 +154,12 @@ mkdir -p /tank/immich-config
 Copy the Immich Docker configuration files:
 
 ```bash
-cp /path/to/nixOS-immich-webui/example/tank/immich-config/docker-compose.yml /tank/immich-config/
+cp /path/to/nixOS-immich-webui/example/tank/immich-compose/docker-compose.yml /tank/immich-compose/
 ```
 
 ### Configure Environment Variables
 
-Create `/tank/immich-config/.env` with your configuration:
+Create `/tank/immich-compose/.env` with your configuration:
 
 ```bash
 # Database
@@ -181,10 +183,12 @@ IMMICH_VERSION=release
 Copy the Immich application configuration:
 
 ```bash
-cp /path/to/nixOS-immich-webui/example/tank/immich-config/immich-config.json /tank/immich-config/
+cp /path/to/nixOS-immich-webui/example/tank/immich-compose/immich-config.json /tank/immich-compose/
 ```
 
 ### Start Immich Services
+
+The Compose file binds Immich's port `2283` to `127.0.0.1` only. Keep this loopback binding so remote clients must access Immich through Caddy on port `80`.
 
 ```bash
 # Start the Immich service
@@ -251,19 +255,19 @@ cd /root
 
 Once everything is running, you can access:
 
-- **Immich**: `http://immich.local` (or `http://your-hostname.local`)
-- **WebUI Admin**: `http://immich.local:8080` (or `http://your-hostname.local:8080`)
+- **Immich**: `http://<server-ip>` (or `http://your-hostname.local`)
+- **WebUI Admin**: `http://<server-ip>:8080` (or `http://your-hostname.local:8080`)
 
 ### Initial Immich Setup
 
-1. Open `http://immich.local` in your browser
+1. Open `http://<server-ip>` in your browser
 2. Create your admin account
 3. Configure your library settings
 4. Start uploading photos
 
 ### Initial WebUI Configuration
 
-1. Open `http://immich.local:8080` in your browser
+1. Open `http://<server-ip>:8080` in your browser
 2. Configure system settings through the web interface
 3. Set up email notifications (optional)
 4. Configure backup settings
@@ -291,7 +295,9 @@ ping immich.local  # From another device on the network
 
 ### Common Issues
 
-**Immich not accessible at hostname.local**
+**Immich not accessible by IP**
+- Confirm the server IP is correct and Caddy is running: `systemctl status caddy`
+- Check port 80 is open: `ss -tlnp | grep ':80 '`
 - Check Avahi service: `systemctl status avahi-daemon`
 - Verify firewall ports: `systemctl status firewall`
 
@@ -330,10 +336,10 @@ After successful deployment:
 - **NixOS Config**: `/etc/nixos/`
   - `nixconfig.json`: User-configurable settings
   - `*.nix`: Modular configuration files
-- **Immich App**: `/tank/immich-config/`
+- **Immich App**: `/tank/immich-compose/`
 - **WebUI Binary**: `/root/nixos-immich-webui`
 - **Photo Storage**: `/tank/immich/library/`
 - **Database**: `/tank/pgdata/`
-- **Config Backup**: `/tank/immich-config/`
+- **Config Backup**: `/tank/config-backups/`
 
 Your NixOS Immich WebUI system is now ready for use!
