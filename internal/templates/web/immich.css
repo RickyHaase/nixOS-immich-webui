@@ -9,130 +9,70 @@
  * <html> switches to the dark palette.
  */
 
+/*
+ * Immich UI theme for nixOS-immich-webui
+ *
+ * Color tokens and component styling are derived from the Immich UI kit:
+ * https://github.com/immich-app/static-pages/tree/main/packages/ui
+ * (packages/ui/src/lib/theme/default.css and packages/ui/src/lib/styles.ts).
+ *
+ * Pure CSS with no build step. Defaults to light tokens; the `.dark` class on
+ * <html> switches to the dark palette.
+ */
+
 :root {
   /* Neutral / gray palette (Tailwind CSS v4) */
-  --color-white: #fff;
-  --color-black: #000;
-  --color-gray-50: oklch(98.5% 0.002 247.839);
   --color-gray-100: oklch(96.7% 0.003 264.542);
   --color-gray-200: oklch(92.8% 0.006 264.531);
   --color-gray-300: oklch(87.2% 0.01 258.338);
   --color-gray-400: oklch(70.7% 0.022 261.325);
-  --color-gray-500: oklch(55.1% 0.027 264.364);
   --color-gray-600: oklch(44.6% 0.03 256.802);
-  --color-gray-700: oklch(37.3% 0.034 259.733);
   --color-gray-800: oklch(27.8% 0.033 256.848);
-  --color-gray-900: oklch(21% 0.034 264.665);
-  --color-gray-950: oklch(13% 0.028 261.692);
   --color-neutral-50: oklch(98.5% 0 none);
   --color-neutral-100: oklch(97% 0 none);
   --color-neutral-200: oklch(92.2% 0 none);
   --color-neutral-300: oklch(87% 0 none);
   --color-neutral-400: oklch(70.8% 0 none);
-  --color-neutral-500: oklch(55.6% 0 none);
-  --color-neutral-600: oklch(43.9% 0 none);
   --color-neutral-700: oklch(37.1% 0 none);
   --color-neutral-800: oklch(26.9% 0 none);
   --color-neutral-900: oklch(20.5% 0 none);
   --color-neutral-950: oklch(14.5% 0 none);
 
-  /* Immich UI light theme */
-  --immich-ui-primary-50: oklch(0.9616 0.0166 271.24);
+  /* Immich UI light palette tones used by the WebUI */
   --immich-ui-primary-100: oklch(0.897 0.033 281.96);
   --immich-ui-primary-200: oklch(0.787 0.07 281.03);
-  --immich-ui-primary-300: oklch(0.686 0.106 278.96);
-  --immich-ui-primary-400: oklch(0.577 0.142 275.93);
   --immich-ui-primary-500: #4250af;
-  --immich-ui-primary-600: oklch(0.404 0.129 273.18);
-  --immich-ui-primary-700: oklch(0.343 0.109 272.56);
   --immich-ui-primary-800: oklch(0.272 0.088 272.94);
-  --immich-ui-primary-900: oklch(0.211 0.068 273.01);
-  --immich-ui-primary-950: oklch(0.15 0.05 273.01);
 
   --immich-ui-success-50: oklch(0.983 0.0115 162.06);
   --immich-ui-success-100: oklch(0.937 0.109 148.66);
   --immich-ui-success-200: oklch(0.863 0.249 147.5);
-  --immich-ui-success-300: oklch(0.813 0.234 147.54);
-  --immich-ui-success-400: oklch(0.762 0.219 147.59);
-  --immich-ui-success-500: oklch(0.708 0.204 147.56);
-  --immich-ui-success-600: oklch(0.594 0.171 147.56);
-  --immich-ui-success-700: oklch(0.476 0.136 147.69);
   --immich-ui-success-800: oklch(0.36 0.104 147.58);
-  --immich-ui-success-900: oklch(0.252 0.073 147.47);
-  --immich-ui-success-950: oklch(0.194 0.056 147.87);
 
   --immich-ui-danger-50: oklch(0.9747 0.0109 24.32);
   --immich-ui-danger-100: oklch(0.926 0.034 17.84);
   --immich-ui-danger-200: oklch(0.853 0.074 19.77);
-  --immich-ui-danger-300: oklch(0.774 0.125 21.53);
-  --immich-ui-danger-400: oklch(0.701 0.178 23.61);
   --immich-ui-danger-500: oklch(0.633 0.24 28.79);
-  --immich-ui-danger-600: oklch(0.533 0.204 28.97);
-  --immich-ui-danger-700: oklch(0.433 0.166 28.91);
   --immich-ui-danger-800: oklch(0.342 0.131 28.79);
-  --immich-ui-danger-900: oklch(0.245 0.094 29.51);
-  --immich-ui-danger-950: oklch(0.186 0.07 29.56);
 
   --immich-ui-warning-50: oklch(0.983 0.01 58.27);
   --immich-ui-warning-100: oklch(0.959 0.027 63.96);
-  --immich-ui-warning-200: oklch(0.925 0.051 64.24);
-  --immich-ui-warning-300: oklch(0.882 0.086 67.45);
-  --immich-ui-warning-400: oklch(0.85 0.12 70.92);
-  --immich-ui-warning-500: oklch(0.812 0.17 76.3);
-  --immich-ui-warning-600: oklch(0.679 0.142 76.48);
-  --immich-ui-warning-700: oklch(0.539 0.113 76.63);
   --immich-ui-warning-800: oklch(0.408 0.086 75.75);
-  --immich-ui-warning-900: oklch(0.27 0.057 76.33);
-  --immich-ui-warning-950: oklch(0.209 0.044 77.51);
-
-  --immich-ui-info-50: oklch(0.9801 0.0096 252.81);
-  --immich-ui-info-100: oklch(0.922 0.036 268.3);
-  --immich-ui-info-200: oklch(0.845 0.073 265.19);
-  --immich-ui-info-300: oklch(0.769 0.114 261.53);
-  --immich-ui-info-400: oklch(0.691 0.159 256.82);
-  --immich-ui-info-500: oklch(0.611 0.177 252.85);
-  --immich-ui-info-600: oklch(0.519 0.149 252.81);
-  --immich-ui-info-700: oklch(0.422 0.123 252.93);
-  --immich-ui-info-800: oklch(0.328 0.096 253.05);
-  --immich-ui-info-900: oklch(0.234 0.067 252.62);
-  --immich-ui-info-950: oklch(0.178 0.052 253.61);
 
   --immich-ui-light-50: var(--color-neutral-50);
   --immich-ui-light-100: var(--color-neutral-100);
   --immich-ui-light-200: var(--color-neutral-200);
   --immich-ui-light-300: var(--color-neutral-300);
-  --immich-ui-light-400: var(--color-neutral-400);
-  --immich-ui-light-500: var(--color-neutral-500);
-  --immich-ui-light-600: var(--color-neutral-600);
-  --immich-ui-light-700: var(--color-neutral-700);
-  --immich-ui-light-800: var(--color-neutral-800);
-  --immich-ui-light-900: var(--color-neutral-900);
-  --immich-ui-light-950: var(--color-neutral-950);
-
-  --immich-ui-dark-50: var(--color-neutral-950);
-  --immich-ui-dark-100: var(--color-neutral-900);
-  --immich-ui-dark-200: var(--color-neutral-800);
-  --immich-ui-dark-300: var(--color-neutral-700);
-  --immich-ui-dark-400: var(--color-neutral-600);
-  --immich-ui-dark-500: var(--color-neutral-500);
-  --immich-ui-dark-600: var(--color-neutral-400);
-  --immich-ui-dark-700: var(--color-neutral-300);
-  --immich-ui-dark-800: var(--color-neutral-200);
-  --immich-ui-dark-900: var(--color-neutral-100);
-  --immich-ui-dark-950: var(--color-neutral-50);
+  --immich-ui-light-600: var(--color-neutral-400);
 
   --immich-ui-light: oklch(100% 0 0);
   --immich-ui-dark: oklch(36% 0 17);
-  --immich-ui-muted: oklch(71% 0 271);
   --immich-ui-gray: oklch(97% 0 271);
   --immich-ui-default-border: var(--immich-ui-light-300);
 
   /* Semantic tokens used by the WebUI components */
   --color-primary: var(--immich-ui-primary-500);
-  --color-success: var(--immich-ui-success-500);
   --color-danger: var(--immich-ui-danger-500);
-  --color-warning: var(--immich-ui-warning-500);
-  --color-info: var(--immich-ui-info-500);
   --on-filled: var(--immich-ui-light);
 
   --bg-page: var(--immich-ui-light);
@@ -144,11 +84,9 @@
   --text: var(--immich-ui-dark);
   --text-muted: var(--color-gray-600);
   --label-color: var(--color-gray-600);
-  --bg-alert-primary: var(--immich-ui-primary-50);
   --bg-alert-success: var(--immich-ui-success-50);
   --bg-alert-danger: var(--immich-ui-danger-50);
   --bg-alert-warning: var(--immich-ui-warning-50);
-  --bg-alert-info: var(--immich-ui-info-50);
 
   color-scheme: light;
 }
@@ -159,93 +97,34 @@
  * remain readable in both modes.
  */
 .dark {
-  --immich-ui-primary-950: oklch(0.982 0.007 268.63);
-  --immich-ui-primary-900: oklch(0.966 0.015 260.75);
   --immich-ui-primary-800: oklch(0.932 0.03 262.55);
-  --immich-ui-primary-700: oklch(0.906 0.041 260.95);
-  --immich-ui-primary-600: oklch(0.871 0.057 259.89);
   --immich-ui-primary-500: oklch(0.836 0.074 258.58);
-  --immich-ui-primary-400: oklch(0.526 0.063 256.86);
-  --immich-ui-primary-300: oklch(0.449 0.054 257.6);
   --immich-ui-primary-200: oklch(0.372 0.045 257.42);
   --immich-ui-primary-100: oklch(0.258 0.032 258.31);
-  --immich-ui-primary-50: oklch(0.198 0.023 257.29);
 
-  --immich-ui-success-950: oklch(0.979 0.027 157.32);
-  --immich-ui-success-900: oklch(0.969 0.043 155.86);
   --immich-ui-success-800: oklch(0.937 0.09 156.81);
-  --immich-ui-success-700: oklch(0.894 0.164 156.29);
-  --immich-ui-success-600: oklch(0.866 0.186 156.06);
-  --immich-ui-success-500: oklch(0.842 0.181 156.04);
-  --immich-ui-success-400: oklch(0.699 0.151 155.85);
-  --immich-ui-success-300: oklch(0.555 0.119 156.26);
   --immich-ui-success-200: oklch(0.419 0.089 156.41);
   --immich-ui-success-100: oklch(0.279 0.06 155.24);
   --immich-ui-success-50: oklch(0.181 0.04 155.24);
 
-  --immich-ui-danger-950: oklch(0.975 0.011 17.5);
-  --immich-ui-danger-900: oklch(0.943 0.025 17.67);
   --immich-ui-danger-800: oklch(0.894 0.049 18.13);
-  --immich-ui-danger-700: oklch(0.836 0.079 18.9);
-  --immich-ui-danger-600: oklch(0.781 0.112 19.92);
   --immich-ui-danger-500: oklch(0.727 0.149 21.41);
-  --immich-ui-danger-400: oklch(0.622 0.232 27.33);
-  --immich-ui-danger-300: oklch(0.505 0.188 27.33);
   --immich-ui-danger-200: oklch(0.387 0.144 27.27);
   --immich-ui-danger-100: oklch(0.262 0.097 27.31);
   --immich-ui-danger-50: oklch(0.207 0.077 27.3);
 
-  --immich-ui-warning-950: oklch(0.993 0.005 67.8);
-  --immich-ui-warning-900: oklch(0.975 0.017 67.63);
   --immich-ui-warning-800: oklch(0.958 0.029 67.47);
-  --immich-ui-warning-700: oklch(0.934 0.048 69.18);
-  --immich-ui-warning-600: oklch(0.907 0.07 70.22);
-  --immich-ui-warning-500: oklch(0.888 0.089 72.24);
-  --immich-ui-warning-400: oklch(0.738 0.153 79.79);
-  --immich-ui-warning-300: oklch(0.589 0.122 79.52);
-  --immich-ui-warning-200: oklch(0.442 0.092 79.1);
   --immich-ui-warning-100: oklch(0.286 0.059 78.61);
   --immich-ui-warning-50: oklch(0.197 0.039 78.61);
-
-  --immich-ui-info-950: oklch(0.975 0.012 259.84);
-  --immich-ui-info-900: oklch(0.956 0.021 261.78);
-  --immich-ui-info-800: oklch(0.905 0.046 259.51);
-  --immich-ui-info-700: oklch(0.861 0.068 259.36);
-  --immich-ui-info-600: oklch(0.811 0.096 255.92);
-  --immich-ui-info-500: oklch(0.767 0.122 253.35);
-  --immich-ui-info-400: oklch(0.638 0.166 246.52);
-  --immich-ui-info-300: oklch(0.516 0.135 246.69);
-  --immich-ui-info-200: oklch(0.386 0.1 246.5);
-  --immich-ui-info-100: oklch(0.265 0.07 247.05);
-  --immich-ui-info-50: oklch(0.186 0.049 247.05);
 
   --immich-ui-light-50: var(--color-neutral-950);
   --immich-ui-light-100: var(--color-neutral-900);
   --immich-ui-light-200: var(--color-neutral-800);
   --immich-ui-light-300: var(--color-neutral-700);
-  --immich-ui-light-400: var(--color-neutral-600);
-  --immich-ui-light-500: var(--color-neutral-500);
   --immich-ui-light-600: var(--color-neutral-400);
-  --immich-ui-light-700: var(--color-neutral-300);
-  --immich-ui-light-800: var(--color-neutral-200);
-  --immich-ui-light-900: var(--color-neutral-100);
-  --immich-ui-light-950: var(--color-neutral-50);
-
-  --immich-ui-dark-50: var(--color-neutral-50);
-  --immich-ui-dark-100: var(--color-neutral-100);
-  --immich-ui-dark-200: var(--color-neutral-200);
-  --immich-ui-dark-300: var(--color-neutral-300);
-  --immich-ui-dark-400: var(--color-neutral-400);
-  --immich-ui-dark-500: var(--color-neutral-500);
-  --immich-ui-dark-600: var(--color-neutral-600);
-  --immich-ui-dark-700: var(--color-neutral-700);
-  --immich-ui-dark-800: var(--color-neutral-800);
-  --immich-ui-dark-900: var(--color-neutral-900);
-  --immich-ui-dark-950: var(--color-neutral-950);
 
   --immich-ui-light: oklch(0% 0 0);
   --immich-ui-dark: oklch(89% 0 271);
-  --immich-ui-muted: oklch(87% 0 271);
   --immich-ui-gray: oklch(17.89% 0.0104 276.38);
   --immich-ui-default-border: var(--immich-ui-light-200);
 
@@ -258,11 +137,9 @@
   --text: var(--immich-ui-dark);
   --text-muted: var(--color-gray-400);
   --label-color: var(--color-gray-300);
-  --bg-alert-primary: var(--immich-ui-primary-100);
   --bg-alert-success: var(--immich-ui-success-100);
   --bg-alert-danger: var(--immich-ui-danger-100);
   --bg-alert-warning: var(--immich-ui-warning-100);
-  --bg-alert-info: var(--immich-ui-info-100);
 
   color-scheme: dark;
 }
@@ -307,7 +184,6 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -350,26 +226,6 @@ small,
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.muted {
-  color: var(--text-muted);
-}
-
-.text-success {
-  color: var(--immich-ui-success-600);
-}
-
-.dark .text-success {
-  color: var(--immich-ui-success-500);
-}
-
-.text-danger {
-  color: var(--immich-ui-danger-600);
-}
-
-.dark .text-danger {
-  color: var(--immich-ui-danger-500);
 }
 
 hr {
@@ -583,10 +439,7 @@ input[type='email'],
 input[type='password'],
 input[type='url'],
 input[type='time'],
-input[type='number'],
-input[type='search'],
-select,
-textarea {
+select {
   width: 100%;
   min-width: 0;
   padding: 0.625rem 0.875rem;
@@ -606,10 +459,7 @@ input[type='email']:hover:not(:disabled),
 input[type='password']:hover:not(:disabled),
 input[type='url']:hover:not(:disabled),
 input[type='time']:hover:not(:disabled),
-input[type='number']:hover:not(:disabled),
-input[type='search']:hover:not(:disabled),
-select:hover:not(:disabled),
-textarea:hover:not(:disabled) {
+select:hover:not(:disabled) {
   border-color: var(--color-gray-400);
 }
 
@@ -618,23 +468,18 @@ input[type='email']:focus,
 input[type='password']:focus,
 input[type='url']:focus,
 input[type='time']:focus,
-input[type='number']:focus,
-input[type='search']:focus,
-select:focus,
-textarea:focus {
+select:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 1px var(--color-primary);
 }
 
 input:disabled,
-select:disabled,
-textarea:disabled {
+select:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-input::placeholder,
-textarea::placeholder {
+input::placeholder {
   color: var(--text-muted);
   opacity: 0.8;
 }
@@ -647,11 +492,6 @@ select {
   background-position: right 0.75rem center;
   background-size: 1rem;
   cursor: pointer;
-}
-
-textarea {
-  min-height: 6rem;
-  resize: vertical;
 }
 
 input[type='checkbox'] {
@@ -778,33 +618,6 @@ input[type='checkbox']:focus-visible {
   background: color-mix(in oklab, var(--color-primary) 80%, transparent);
 }
 
-.btn-secondary {
-  background: var(--immich-ui-dark);
-  color: var(--on-filled);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--immich-ui-dark) 80%, transparent);
-}
-
-.btn-success {
-  background: var(--color-success);
-  color: var(--on-filled);
-}
-
-.btn-success:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--color-success) 80%, transparent);
-}
-
-.btn-danger {
-  background: var(--color-danger);
-  color: var(--on-filled);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--color-danger) 80%, transparent);
-}
-
 .btn-outline {
   border-color: var(--color-primary);
   background: color-mix(in oklab, var(--color-primary) 10%, transparent);
@@ -833,22 +646,6 @@ input[type='checkbox']:focus-visible {
   background: var(--bg-subtle);
 }
 
-.btn-sm {
-  padding: 0.5rem 0.875rem;
-  border-radius: 0.5rem;
-  font-size: 0.8125rem;
-}
-
-.btn-lg {
-  padding: 0.75rem 1.5rem;
-  border-radius: 0.875rem;
-  font-size: 1rem;
-}
-
-.btn-block {
-  width: 100%;
-}
-
 /* Alerts (Immich UI Alert) */
 
 .alert {
@@ -875,11 +672,6 @@ input[type='checkbox']:focus-visible {
   margin-top: 0.75rem;
 }
 
-.alert-primary {
-  background: var(--bg-alert-primary);
-  color: var(--immich-ui-primary-800);
-}
-
 .alert-success {
   background: var(--bg-alert-success);
   color: var(--immich-ui-success-800);
@@ -893,11 +685,6 @@ input[type='checkbox']:focus-visible {
 .alert-warning {
   background: var(--bg-alert-warning);
   color: var(--immich-ui-warning-800);
-}
-
-.alert-info {
-  background: var(--bg-alert-info);
-  color: var(--immich-ui-info-800);
 }
 
 /* Badges (Immich UI Badge) */
@@ -931,12 +718,6 @@ input[type='checkbox']:focus-visible {
   border-color: var(--immich-ui-danger-200);
   background: var(--immich-ui-danger-100);
   color: var(--immich-ui-danger-800);
-}
-
-.badge-warning {
-  border-color: var(--immich-ui-warning-200);
-  background: var(--immich-ui-warning-100);
-  color: var(--immich-ui-warning-800);
 }
 
 /* Status row on the dashboard */
