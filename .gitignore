@@ -27,7 +27,6 @@
 !docs/setup/*.md
 !docs/admin/*.md
 !docs/claude/*.md
-!docs/screenshots/*.png
 
 !internal/templates/web/*.html
 !internal/templates/web/*.css
