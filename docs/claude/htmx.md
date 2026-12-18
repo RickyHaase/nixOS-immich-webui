@@ -18,7 +18,7 @@ Principles
 Theming
 -------
 - `internal/templates/web/immich.css` is served at `/assets/immich.css` and contains the Immich UI design tokens (palette and semantic variables) plus pure-CSS component styles.
-- It follows `prefers-color-scheme` automatically; adding `light` or `dark` to `<html>` overrides the system preference. `internal/templates/web/theme.html` provides the shared `<head>` and header partials, including the Auto/Light/Dark switcher backed by `localStorage`.
+- Light tokens live on `:root`, and the `.dark` class on `<html>` switches to the dark tokens. `internal/templates/web/theme.html` provides the shared `<head>` and header partials, including the Auto/Light/Dark switcher backed by `localStorage`; Auto follows `prefers-color-scheme`. Without JavaScript the page falls back to the light theme.
 - Reuse the component classes (`.card`, `.btn`, `.field`, `.alert`, `.badge`, `.progress`, `.table`) in templates and HTMX fragments instead of adding new inline styles, so swapped fragments inherit the active theme.
 
 Detecting HTMX requests (server-side)

@@ -5,15 +5,19 @@
     (function() {
         var stored = localStorage.getItem('nixmich-theme') || 'auto';
         var root = document.documentElement;
+        var systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
         function applyTheme(theme) {
-            root.classList.remove('light', 'dark');
-            if (theme === 'light' || theme === 'dark') {
-                root.classList.add(theme);
-            }
+            var dark = theme === 'dark' || (theme === 'auto' && systemDark.matches);
+            root.classList.toggle('dark', dark);
         }
 
         applyTheme(stored);
+        systemDark.addEventListener('change', function() {
+            if (stored === 'auto') {
+                applyTheme(stored);
+            }
+        });
 
         window.nixmichTheme = {
             get: function() { return stored; },
