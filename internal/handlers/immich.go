@@ -276,7 +276,7 @@ func (h *ImmichHandler) HandleOAuthPost(w http.ResponseWriter, r *http.Request) 
 		oauthData.OAuthPublicDomain = oauthData.OAuthPublicDomain[7:]
 	}
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html")
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html", "web/theme.html")
 	if err != nil {
 		slog.Error("| Error parsing OAuth form template |", "err", err)
 		http.Error(w, "Failed to render OAuth form", http.StatusInternalServerError)

@@ -127,7 +127,12 @@ func GetEligibleDisks() ([]config.EligibleDisk, error) {
 			for _, part := range device.Children {
 				if part.FSType == "exfat" {
 					slog.Debug("Eligible Block Drive Found", "Partition Name", part.Label, "Partition Size", part.Size, "Device Model", device.Model, "Device Name", part.Name)
-					disk := config.EligibleDisk{part.Label, part.Size, device.Model, part.Name}
+					disk := config.EligibleDisk{
+						PartitionLabel: part.Label,
+						PartitionSize:  part.Size,
+						Model:          device.Model,
+						Identifier:     part.Name,
+					}
 					eligibleDisks = append(eligibleDisks, disk)
 				}
 			}

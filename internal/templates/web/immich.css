@@ -1,0 +1,983 @@
+/*
+ * Immich UI theme for nixOS-immich-webui
+ *
+ * Color tokens and component styling are derived from the Immich UI kit:
+ * https://github.com/immich-app/static-pages/tree/main/packages/ui
+ * (packages/ui/src/lib/theme/default.css and packages/ui/src/lib/styles.ts).
+ *
+ * Pure CSS with no build step. Defaults to light tokens; the `.dark` class on
+ * <html> switches to the dark palette.
+ */
+
+/*
+ * Immich UI theme for nixOS-immich-webui
+ *
+ * Color tokens and component styling are derived from the Immich UI kit:
+ * https://github.com/immich-app/static-pages/tree/main/packages/ui
+ * (packages/ui/src/lib/theme/default.css and packages/ui/src/lib/styles.ts).
+ *
+ * Pure CSS with no build step. Defaults to light tokens; the `.dark` class on
+ * <html> switches to the dark palette.
+ */
+
+:root {
+  /* Neutral / gray palette (Tailwind CSS v4) */
+  --color-gray-100: oklch(96.7% 0.003 264.542);
+  --color-gray-200: oklch(92.8% 0.006 264.531);
+  --color-gray-300: oklch(87.2% 0.01 258.338);
+  --color-gray-400: oklch(70.7% 0.022 261.325);
+  --color-gray-600: oklch(44.6% 0.03 256.802);
+  --color-gray-800: oklch(27.8% 0.033 256.848);
+  --color-neutral-50: oklch(98.5% 0 none);
+  --color-neutral-100: oklch(97% 0 none);
+  --color-neutral-200: oklch(92.2% 0 none);
+  --color-neutral-300: oklch(87% 0 none);
+  --color-neutral-400: oklch(70.8% 0 none);
+  --color-neutral-700: oklch(37.1% 0 none);
+  --color-neutral-800: oklch(26.9% 0 none);
+  --color-neutral-900: oklch(20.5% 0 none);
+  --color-neutral-950: oklch(14.5% 0 none);
+
+  /* Immich UI light palette tones used by the WebUI */
+  --immich-ui-primary-100: oklch(0.897 0.033 281.96);
+  --immich-ui-primary-200: oklch(0.787 0.07 281.03);
+  --immich-ui-primary-500: #4250af;
+  --immich-ui-primary-800: oklch(0.272 0.088 272.94);
+
+  --immich-ui-success-50: oklch(0.983 0.0115 162.06);
+  --immich-ui-success-100: oklch(0.937 0.109 148.66);
+  --immich-ui-success-200: oklch(0.863 0.249 147.5);
+  --immich-ui-success-800: oklch(0.36 0.104 147.58);
+
+  --immich-ui-danger-50: oklch(0.9747 0.0109 24.32);
+  --immich-ui-danger-100: oklch(0.926 0.034 17.84);
+  --immich-ui-danger-200: oklch(0.853 0.074 19.77);
+  --immich-ui-danger-500: oklch(0.633 0.24 28.79);
+  --immich-ui-danger-800: oklch(0.342 0.131 28.79);
+
+  --immich-ui-warning-50: oklch(0.983 0.01 58.27);
+  --immich-ui-warning-100: oklch(0.959 0.027 63.96);
+  --immich-ui-warning-800: oklch(0.408 0.086 75.75);
+
+  --immich-ui-light-50: var(--color-neutral-50);
+  --immich-ui-light-100: var(--color-neutral-100);
+  --immich-ui-light-200: var(--color-neutral-200);
+  --immich-ui-light-300: var(--color-neutral-300);
+  --immich-ui-light-600: var(--color-neutral-400);
+
+  --immich-ui-light: oklch(100% 0 0);
+  --immich-ui-dark: oklch(36% 0 17);
+  --immich-ui-gray: oklch(97% 0 271);
+  --immich-ui-default-border: var(--immich-ui-light-300);
+
+  /* Semantic tokens used by the WebUI components */
+  --color-primary: var(--immich-ui-primary-500);
+  --color-danger: var(--immich-ui-danger-500);
+  --on-filled: var(--immich-ui-light);
+
+  --bg-page: var(--immich-ui-light);
+  --bg-card: var(--immich-ui-light-50);
+  --bg-subtle: var(--immich-ui-gray);
+  --bg-input: var(--color-gray-100);
+  --border-color: var(--immich-ui-default-border);
+  --border-input: var(--color-gray-200);
+  --text: var(--immich-ui-dark);
+  --text-muted: var(--color-gray-600);
+  --label-color: var(--color-gray-600);
+  --bg-alert-success: var(--immich-ui-success-50);
+  --bg-alert-danger: var(--immich-ui-danger-50);
+  --bg-alert-warning: var(--immich-ui-warning-50);
+
+  color-scheme: light;
+}
+
+/*
+ * Dark theme tokens. Immich inverts the tonal palettes in dark mode, so
+ * palette references like `success-50` (background) and `success-800` (text)
+ * remain readable in both modes.
+ */
+.dark {
+  --immich-ui-primary-800: oklch(0.932 0.03 262.55);
+  --immich-ui-primary-500: oklch(0.836 0.074 258.58);
+  --immich-ui-primary-200: oklch(0.372 0.045 257.42);
+  --immich-ui-primary-100: oklch(0.258 0.032 258.31);
+
+  --immich-ui-success-800: oklch(0.937 0.09 156.81);
+  --immich-ui-success-200: oklch(0.419 0.089 156.41);
+  --immich-ui-success-100: oklch(0.279 0.06 155.24);
+  --immich-ui-success-50: oklch(0.181 0.04 155.24);
+
+  --immich-ui-danger-800: oklch(0.894 0.049 18.13);
+  --immich-ui-danger-500: oklch(0.727 0.149 21.41);
+  --immich-ui-danger-200: oklch(0.387 0.144 27.27);
+  --immich-ui-danger-100: oklch(0.262 0.097 27.31);
+  --immich-ui-danger-50: oklch(0.207 0.077 27.3);
+
+  --immich-ui-warning-800: oklch(0.958 0.029 67.47);
+  --immich-ui-warning-100: oklch(0.286 0.059 78.61);
+  --immich-ui-warning-50: oklch(0.197 0.039 78.61);
+
+  --immich-ui-light-50: var(--color-neutral-950);
+  --immich-ui-light-100: var(--color-neutral-900);
+  --immich-ui-light-200: var(--color-neutral-800);
+  --immich-ui-light-300: var(--color-neutral-700);
+  --immich-ui-light-600: var(--color-neutral-400);
+
+  --immich-ui-light: oklch(0% 0 0);
+  --immich-ui-dark: oklch(89% 0 271);
+  --immich-ui-gray: oklch(17.89% 0.0104 276.38);
+  --immich-ui-default-border: var(--immich-ui-light-200);
+
+  --bg-page: var(--immich-ui-light);
+  --bg-card: var(--immich-ui-light-100);
+  --bg-subtle: var(--immich-ui-gray);
+  --bg-input: var(--color-gray-800);
+  --border-color: var(--immich-ui-default-border);
+  --border-input: var(--color-neutral-700);
+  --text: var(--immich-ui-dark);
+  --text-muted: var(--color-gray-400);
+  --label-color: var(--color-gray-300);
+  --bg-alert-success: var(--immich-ui-success-100);
+  --bg-alert-danger: var(--immich-ui-danger-100);
+  --bg-alert-warning: var(--immich-ui-warning-100);
+
+  color-scheme: dark;
+}
+
+/* Base */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-color: var(--border-color);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: 'GoogleSans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: 4px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+p {
+  margin: 0;
+}
+
+small,
+.helper {
+  display: block;
+  margin-top: 0.375rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+hr {
+  margin: 1.5rem 0;
+  border: none;
+  border-top: 1px solid var(--border-color);
+}
+
+/* App shell / header */
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--border-color);
+  background: color-mix(in oklab, var(--bg-page) 88%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.container.app-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4rem;
+  padding: 0.5rem 1rem;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.625rem;
+  background: var(--color-primary);
+  color: var(--on-filled);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
+}
+
+.site-nav a {
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.site-nav a:hover {
+  background: var(--bg-subtle);
+  color: var(--color-primary);
+}
+
+.site-nav a[aria-current='page'] {
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
+}
+
+.theme-picker {
+  margin-left: auto;
+}
+
+.theme-select {
+  width: auto !important;
+  min-width: 0;
+  padding: 0.4rem 2rem 0.4rem 0.75rem !important;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.container {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 1.75rem 1rem 3rem;
+}
+
+.page-header {
+  margin-bottom: 1.5rem;
+}
+
+.page-title {
+  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.125rem);
+}
+
+.page-description {
+  max-width: 65ch;
+  margin-top: 0.375rem;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Cards */
+
+.card {
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  background: var(--bg-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.card-header + .card-body {
+  padding-top: 1.25rem;
+}
+
+.card-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.card-description {
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.card-body {
+  padding: 1.25rem;
+}
+
+.card-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.section-heading {
+  margin: 0.5rem 0 0;
+  font-size: 1.375rem;
+}
+
+/* Forms */
+
+form {
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.field + .field {
+  margin-top: 1rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 1rem 1.25rem;
+}
+
+.form-grid .field + .field {
+  margin-top: 0;
+}
+
+.field-full {
+  grid-column: 1 / -1;
+}
+
+label {
+  display: block;
+  color: var(--label-color);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+input[type='text'],
+input[type='email'],
+input[type='password'],
+input[type='url'],
+input[type='time'],
+select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-input);
+  border-radius: 0.5rem;
+  outline: none;
+  background-color: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+input[type='text']:hover:not(:disabled),
+input[type='email']:hover:not(:disabled),
+input[type='password']:hover:not(:disabled),
+input[type='url']:hover:not(:disabled),
+input[type='time']:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--color-gray-400);
+}
+
+input[type='text']:focus,
+input[type='email']:focus,
+input[type='password']:focus,
+input[type='url']:focus,
+input[type='time']:focus,
+select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+select {
+  padding-right: 2.5rem;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+
+input[type='checkbox'] {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--color-primary);
+  border-radius: 0.375rem;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+input[type='checkbox']::before {
+  content: '';
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--on-filled);
+  clip-path: polygon(14% 44%, 0 58%, 42% 100%, 100% 18%, 86% 4%, 40% 72%);
+  transform: scale(0);
+  transition: transform 0.12s ease;
+}
+
+input[type='checkbox']:checked {
+  background: var(--color-primary);
+}
+
+input[type='checkbox']:checked::before {
+  transform: scale(1);
+}
+
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin-top: 1rem;
+  cursor: pointer;
+}
+
+.checkbox-row input[type='checkbox'] {
+  margin-top: 0.125rem;
+}
+
+.checkbox-row > span {
+  min-width: 0;
+}
+
+.checkbox-row strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.checkbox-row small {
+  margin-top: 0.125rem;
+}
+
+.input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.input-row > select,
+.input-row > input {
+  flex: 1 1 16rem;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+/* Buttons (Immich UI Button: filled, outline, ghost) */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.625rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  outline-offset: 2px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: var(--on-filled);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-primary) 80%, transparent);
+}
+
+.btn-outline {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-primary) 20%, transparent);
+}
+
+.btn-danger-outline {
+  border-color: var(--color-danger);
+  background: color-mix(in oklab, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-danger) 20%, transparent);
+}
+
+.btn-ghost {
+  color: var(--text);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+/* Alerts (Immich UI Alert) */
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.alert strong {
+  font-weight: 600;
+}
+
+.alert a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.alert + .alert {
+  margin-top: 0.75rem;
+}
+
+.alert-success {
+  background: var(--bg-alert-success);
+  color: var(--immich-ui-success-800);
+}
+
+.alert-danger {
+  background: var(--bg-alert-danger);
+  color: var(--immich-ui-danger-800);
+}
+
+.alert-warning {
+  background: var(--bg-alert-warning);
+  color: var(--immich-ui-warning-800);
+}
+
+/* Badges (Immich UI Badge) */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.badge-primary {
+  border-color: var(--immich-ui-primary-200);
+  background: var(--immich-ui-primary-100);
+  color: var(--immich-ui-primary-800);
+}
+
+.badge-success {
+  border-color: var(--immich-ui-success-200);
+  background: var(--immich-ui-success-100);
+  color: var(--immich-ui-success-800);
+}
+
+.badge-danger {
+  border-color: var(--immich-ui-danger-200);
+  background: var(--immich-ui-danger-100);
+  color: var(--immich-ui-danger-800);
+}
+
+/* Status row on the dashboard */
+
+.status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.status-label {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0.125rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.status-pill:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* Progress bar (Immich UI ProgressBar) */
+
+.progress {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 1.25rem;
+  border-radius: 0.5rem;
+  background: var(--immich-ui-light-100);
+}
+
+.progress-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-width: 1rem;
+  border-radius: 0.5rem;
+  background: var(--color-primary);
+  color: var(--on-filled);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: width 0.5s ease-in-out;
+}
+
+/* Backup status */
+
+.backup-panel {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--bg-subtle);
+}
+
+.backup-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.backup-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.backup-step {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.progress-meta {
+  margin-top: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.backup-panel .alert {
+  margin-top: 0.75rem;
+}
+
+.backup-summary {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--bg-subtle);
+}
+
+.backup-summary-title {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.backup-summary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.backup-summary dt {
+  color: var(--text-muted);
+}
+
+.backup-summary dd {
+  margin: 0;
+}
+
+#backup-result:not(:empty) {
+  margin-top: 1rem;
+}
+
+#backup-status:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+/* Tables (Immich UI Table) */
+
+.table-wrap {
+  overflow-x: auto;
+  margin-top: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.table th {
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.table td {
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}
+
+.table td:first-child {
+  width: 45%;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* HTMX loading indicator */
+
+.htmx-indicator {
+  display: inline-flex;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+  opacity: 1;
+}
+
+.spinner {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Responsive */
+
+@media (max-width: 640px) {
+  .app-header-inner {
+    min-height: 0;
+  }
+
+  .site-nav {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    overflow-x: auto;
+  }
+
+  .theme-picker {
+    margin-left: auto;
+  }
+
+  .container {
+    padding: 1.25rem 0.75rem 2.5rem;
+  }
+
+  .container.app-header-inner {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .card-body,
+  .card-header,
+  .card-footer {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .input-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .input-row > select,
+  .input-row > input,
+  .input-row > .btn {
+    width: 100%;
+  }
+}
+
+/* Immich-style scrollbars */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--immich-ui-light-600) 40%, transparent) transparent;
+}

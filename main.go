@@ -31,15 +31,16 @@ func main() {
 
 	// Setup HTTP routes
 	mux := http.NewServeMux()
-	
+
 	// System routes
+	mux.HandleFunc("GET /assets/immich.css", systemHandler.HandleStyles)
 	mux.HandleFunc("GET /{$}", systemHandler.HandleRoot)
 	mux.HandleFunc("GET /config", systemHandler.HandleConfig)
 	mux.HandleFunc("POST /save", systemHandler.HandleSave)
 	mux.HandleFunc("POST /apply", systemHandler.HandleApply)
 	mux.HandleFunc("POST /poweroff", systemHandler.HandlePoweroff)
 	mux.HandleFunc("POST /reboot", systemHandler.HandleReboot)
-	
+
 	// Immich routes
 	mux.HandleFunc("GET /status", immichHandler.HandleStatus)
 	mux.HandleFunc("POST /stop", immichHandler.HandleStop)
@@ -48,7 +49,7 @@ func main() {
 	mux.HandleFunc("POST /email", immichHandler.HandleEmailPost)
 	mux.HandleFunc("POST /mlmodel", immichHandler.HandleMLModelPost)
 	mux.HandleFunc("POST /oauth", immichHandler.HandleOAuthPost)
-	
+
 	// Backup routes
 	mux.HandleFunc("GET /disks", backupHandler.HandleGetDisks)
 	mux.HandleFunc("POST /backup", backupHandler.HandleBackup)
