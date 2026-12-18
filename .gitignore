@@ -27,8 +27,10 @@
 !docs/setup/*.md
 !docs/admin/*.md
 !docs/claude/*.md
+!docs/screenshots/*.png
 
 !internal/templates/web/*.html
+!internal/templates/web/*.css
 internal/templates/web/backup_config.html
 internal/templates/web/backup_dashboard.html
 #!internal/templates/immich/immich-config.json

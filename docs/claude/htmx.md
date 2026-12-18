@@ -15,6 +15,12 @@ Principles
 - Poll responsibly: use event-driven polling (start/stop) to avoid unnecessary load.
 - Accessibility: keep semantic markup and explicit labels; ensure fallback flows exist.
 
+Theming
+-------
+- `internal/templates/web/immich.css` is served at `/assets/immich.css` and contains the Immich UI design tokens (palette and semantic variables) plus pure-CSS component styles.
+- It follows `prefers-color-scheme` automatically; adding `light` or `dark` to `<html>` overrides the system preference. `internal/templates/web/theme.html` provides the shared `<head>` and header partials, including the Auto/Light/Dark switcher backed by `localStorage`.
+- Reuse the component classes (`.card`, `.btn`, `.field`, `.alert`, `.badge`, `.progress`, `.table`) in templates and HTMX fragments instead of adding new inline styles, so swapped fragments inherit the active theme.
+
 Detecting HTMX requests (server-side)
 -------------------------------------
 HTMX sets `HX-Request: true` in the request headers. Use this to decide whether to return:

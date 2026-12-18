@@ -23,6 +23,20 @@ func NewSystemHandler(templates embed.FS) *SystemHandler {
 	}
 }
 
+// HandleStyles serves the embedded Immich-themed stylesheet
+func (h *SystemHandler) HandleStyles(w http.ResponseWriter, r *http.Request) {
+	css, err := h.templates.ReadFile("web/immich.css")
+	if err != nil {
+		slog.Error("| Error reading stylesheet |", "err", err)
+		http.Error(w, "Stylesheet not found", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(css)
+}
+
 // HandleRoot serves the main admin panel
 func (h *SystemHandler) HandleRoot(w http.ResponseWriter, r *http.Request) {
 	slog.Info("| Received Request at root |", "IP", r.Header.Get("X-Forwarded-For"))
@@ -37,7 +51,7 @@ func (h *SystemHandler) HandleRoot(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html")
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html", "web/theme.html")
 	if err != nil {
 		slog.Error("| Error rendering template |", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -65,7 +79,7 @@ func (h *SystemHandler) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/config.html", "web/oauth_form.html")
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/config.html", "web/oauth_form.html", "web/theme.html")
 	if err != nil {
 		slog.Error("| Error rendering config template |", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -180,8 +194,7 @@ func (h *SystemHandler) HandleSave(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/save.html")
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/save.html", "web/theme.html")
 	if err != nil {
 		slog.Error("| Error rendering save template |", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -220,7 +233,7 @@ func (h *SystemHandler) HandleApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/apply_success.html")
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/apply_success.html", "web/theme.html")
 	if err != nil {
 		slog.Error("| Error parsing apply success template |", "err", err)
 		http.Error(w, "Rebuild completed but failed to render success page", http.StatusInternalServerError)
@@ -247,4 +260,3 @@ func (h *SystemHandler) HandleReboot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to execute reboot", http.StatusInternalServerError)
 	}
 }
-

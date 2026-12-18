@@ -4,108 +4,102 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>nixmich webui</title>
-    <style>
-        .hidden {
-            display: none;
-        }
-
-
-        body {
-            max-width: 900px;
-            margin: 12px;
-            line-height: 1.4;
-        }
-
-        input, select, button {
-            padding: 5px 8px;
-            margin: 0px 0;
-            font-size: 14px;
-        }
-
-        input[type="text"],
-        input[type="email"],
-        input[type="password"],
-        input[type="url"],
-        input[type="time"],
-        select {
-            min-width: 250px;
-        }
-
-        button {
-            cursor: pointer;
-            margin-right: 6px;
-        }
-
-        label {
-            display: inline-block;
-            margin-top: 8px;
-            margin-bottom: 2px;
-        }
-
-        form {
-            margin-bottom: 12px;
-        }
-
-        h2 {
-            margin-top: 16px;
-            margin-bottom: 8px;
-        }
-
-        h3 {
-            margin-top: 8px;
-            margin-bottom: 6px;
-        }
-
-        hr {
-            margin: 16px 0;
-            border: none;
-            border-top: 1px solid #ddd;
-        }
-
-        small {
-            display: block;
-            margin-top: 1px;
-            margin-bottom: 3px;
-            color: #666;
-        }
-
-        nav {
-            margin-bottom: 16px;
-            padding: 8px 0;
-            border-bottom: 1px solid #ddd;
-        }
-
-        nav a {
-            margin-right: 12px;
-            text-decoration: none;
-            color: #0066cc;
-        }
-
-        nav a:hover {
-            text-decoration: underline;
-        }
-    </style>
+    {{template "theme_head"}}
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
-    <h1>nixmich web UI - v0.1.0-alpha3</h1>
+    {{template "site_header"}}
 
-    <nav>
-        <a href="/">Main</a>
-        <a href="/config">Configuration</a>
-    </nav>
+    <main class="container">
+        <div class="page-header">
+            <h1 class="page-title">Dashboard</h1>
+            <p class="page-description">Manage the Immich containers, USB backups, and host power for your NixOS appliance.</p>
+        </div>
 
+        <div class="stack">
+            <section class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">Immich Container Management</h2>
+                        <p class="card-description">Control the Immich service and pull updated containers.</p>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="status-row">
+                        <span class="status-label">Immich Status</span>
+                        <a href="http://immich.local" target="_blank" id="status" class="status-pill" hx-get="/status" hx-trigger="load, every 10s" hx-indicator="#status-indicator">Checking...</a>
+                        <span id="status-indicator" class="htmx-indicator" aria-hidden="true"><span class="spinner"></span></span>
+                    </div>
 
-    <h2>Immich Container Management</h2>
-    <!-- Need to change status update on page load to be rendered server-side to provide atleat minimal functionality to non-JS clients -->
-    <!-- Really need to re-do each button to be a form to maintain functionality without JS enabled. Will worry about later, now is just testing. -->
-    <!-- Upon press, button needs to become un-clickable -->
-    <!-- This might be an interesting first implementation of HTMX -->
-    <h3>Immich Status: <a href="http://immich.local" target="_blank" id="status" hx-get="/status" hx-trigger="load, every 10s"></a></h3>
-    <button id="stopButton" onclick="submitPost('stop')">Stop</button>
-    <button id="startButton" onclick="submitPost('start')">Start</button>
-    <button id="updateButton" onclick="submitPost('update')">Update</button>
-    <script> // Not sure if I want to do inline scripts like this or keep in header... either way, this stuff should likely be changed to HTMX
+                    <div class="form-actions">
+                        <button id="stopButton" type="button" class="btn btn-danger-outline" onclick="submitPost('stop')">Stop</button>
+                        <button id="startButton" type="button" class="btn btn-primary" onclick="submitPost('start')">Start</button>
+                        <button id="updateButton" type="button" class="btn btn-outline" onclick="submitPost('update')">Update</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">Backup to USB</h2>
+                        <p class="card-description">Copy the configuration and photo library to an eligible exFAT USB disk.</p>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <form id="backup-form" action="/backup" method="post">
+                        <div class="field">
+                            <label for="select-disk">Backup Disk</label>
+                            <div class="input-row">
+                                <select name="select-disk" id="select-disk" hx-get="/disks" hx-trigger="load">
+                                    <option>Loading disks...</option>
+                                </select>
+                                <button id="refresh" type="button" class="btn btn-ghost" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
+                            </div>
+                            <small>Select a backup disk from the list. In order for a disk to be eligible, it must be connected via USB and have a partition formatted exFAT.</small>
+                        </div>
+
+                        <label class="checkbox-row" for="verify-backup">
+                            <input type="checkbox" name="verify-backup" id="verify-backup" value="true">
+                            <span>
+                                <strong>Verify backup integrity with checksums</strong>
+                                <small>Uses file checksums to ensure bit-for-bit accuracy. Significantly slower but ensures perfect integrity.</small>
+                            </span>
+                        </label>
+
+                        <div class="form-actions">
+                            <button id="start-backup" type="submit" class="btn btn-primary" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>
+                        </div>
+
+                        <!-- Backup result message (shows "Backup Started!" when backup begins) -->
+                        <div id="backup-result" aria-live="polite"></div>
+
+                        <!-- Backup status - loads once, then polling controlled by response -->
+                        <div id="backup-status" hx-get="/backupstatus" hx-trigger="load" hx-swap="innerHTML">
+                            <!-- Status will be loaded here -->
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">Server Commands</h2>
+                        <p class="card-description">Power actions for the physical NixOS host.</p>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-danger-outline" onclick="powerAction('poweroff')">Poweroff</button>
+                        <button type="button" class="btn btn-outline" onclick="powerAction('reboot')">Restart</button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script>
     function submitPost(action) {
         document.getElementById('status').innerHTML = 'Loading...';
 
@@ -120,39 +114,11 @@
             fetchStatus();
         });
     }
-    </script>
 
-    <hr>
+    function fetchStatus() {
+        htmx.ajax('GET', '/status', '#status');
+    }
 
-    <!-- End of currently functional elements -->
-
-    <h2>Backup to USB</h2>
-    <form id="backup-form">
-        <label for="select-disk">Select Disk:</label>
-        <select name="select-disk" id="select-disk" hx-get="/disks" hx-trigger="load">
-            <option>Loading disks...</option>
-        </select>
-        <input type="checkbox" name="verify-backup" id="verify-backup" value="true">
-        <label for="verify-backup">Verify backup integrity with checksums</label>
-        <br><small>Uses file checksums to ensure bit-for-bit accuracy. Significantly slower but ensures perfect integrity.</small>
-        <br>
-        <button id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
-        <button id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>
-        <br><small>Select backup disk from list. In order for a disk to be eligible, it must be connected via USB and have a partition formatted exFAT.</small>
-
-        <!-- Backup result message (shows "Backup Started!" when backup begins) -->
-        <div id="backup-result"></div>
-
-        <!-- Backup status - loads once, then polling controlled by response -->
-        <div id="backup-status" hx-get="/backupstatus" hx-trigger="load" hx-swap="innerHTML">
-            <!-- Status will be loaded here -->
-        </div>
-    </form>
-    <hr>
-    <h2>Server Commands</h2>
-    <button onclick="powerAction('poweroff')">Poweroff</button>
-    <button onclick="powerAction('reboot')">Restart</button>
-    <script>
     function powerAction(action) {
       const actionText = action === 'reboot' ? 'reboot' : 'poweroff';
       const confirmMessage = action === 'reboot'
@@ -172,8 +138,5 @@
       }
     }
     </script>
-    <!-- <button>Update</button> -->
-    <!-- <br><small>Does nothing at this time - just placeholders</small> -->
-
 </body>
 </html>

@@ -4,33 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Configuration Applied - nixmich webui</title>
-    <style>
-        nav {
-            margin-bottom: 16px;
-            padding: 8px 0;
-            border-bottom: 1px solid #ddd;
-        }
-
-        nav a {
-            margin-right: 12px;
-            text-decoration: none;
-            color: #0066cc;
-        }
-
-        nav a:hover {
-            text-decoration: underline;
-        }
-    </style>
+    {{template "theme_head"}}
 </head>
 <body>
-    <h1>Success</h1>
+    {{template "site_header"}}
 
-    <nav>
-        <a href="/">Main</a>
-        <a href="/config">Configuration</a>
-    </nav>
+    <main class="container">
+        <div class="page-header">
+            <h1 class="page-title">Configuration Applied</h1>
+        </div>
 
-    <p>Rebuild completed successfully. Your NixOS configuration has been applied.</p>
-    <p><a href="/config">Return to Configuration</a> | <a href="/">Return to Main</a></p>
+        <div class="card">
+            <div class="card-body">
+                <div class="alert alert-success" role="status">
+                    <div><strong>Success!</strong> Rebuild completed successfully. Your NixOS configuration has been applied.</div>
+                </div>
+                <div class="form-actions">
+                    <a href="/config" class="btn btn-primary">Return to Configuration</a>
+                    <a href="/" class="btn btn-ghost">Return to Dashboard</a>
+                </div>
+            </div>
+        </div>
+    </main>
 </body>
 </html>
