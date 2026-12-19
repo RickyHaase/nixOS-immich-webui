@@ -104,7 +104,7 @@ func UpdateImmichContainer() error {
 	return nil
 }
 
-// GetEligibleDisks returns a list of USB disks with exFAT partitions eligible for backup
+// GetEligibleDisks returns USB partitions with a supported backup filesystem.
 func GetEligibleDisks() ([]config.EligibleDisk, error) {
 	eligibleDisks := []config.EligibleDisk{}
 
@@ -121,25 +121,34 @@ func GetEligibleDisks() ([]config.EligibleDisk, error) {
 		return eligibleDisks, err
 	}
 
-	// Filters out eligible disks (must be connected via usb AND be formatted exfat) before adding relevant info into an array of eligible disks
+	return eligibleDisksFromLSBLK(lsblkData), nil
+}
+
+func eligibleDisksFromLSBLK(lsblkData config.LSBLKOutput) []config.EligibleDisk {
+	eligibleDisks := []config.EligibleDisk{}
+
+	// Only USB-attached partitions whose filesystem is on the backup allowlist
+	// are offered. Writability is verified later during backup preflight.
 	for _, device := range lsblkData.BlockDevices {
-		if device.Transport == "usb" {
-			for _, part := range device.Children {
-				if part.FSType == "exfat" {
-					slog.Debug("Eligible Block Drive Found", "Partition Name", part.Label, "Partition Size", part.Size, "Device Model", device.Model, "Device Name", part.Name)
-					disk := config.EligibleDisk{
-						PartitionLabel: part.Label,
-						PartitionSize:  part.Size,
-						Model:          device.Model,
-						Identifier:     part.Name,
-					}
-					eligibleDisks = append(eligibleDisks, disk)
-				}
+		if device.Transport != "usb" {
+			continue
+		}
+		for _, part := range device.Children {
+			if !config.IsSupportedBackupFilesystem(part.FSType) {
+				continue
 			}
+			slog.Debug("Eligible Block Drive Found", "Partition Name", part.Label, "Partition Size", part.Size, "Filesystem", part.FSType, "Device Model", device.Model, "Device Name", part.Name)
+			eligibleDisks = append(eligibleDisks, config.EligibleDisk{
+				PartitionLabel: part.Label,
+				PartitionSize:  part.Size,
+				Model:          device.Model,
+				Identifier:     part.Name,
+				Filesystem:     part.FSType,
+			})
 		}
 	}
 
-	return eligibleDisks, nil
+	return eligibleDisks
 }
 
 // PowerOff executes system poweroff command
