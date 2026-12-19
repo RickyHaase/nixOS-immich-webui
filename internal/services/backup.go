@@ -159,8 +159,17 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 		return handleError(err, "Preflight check")
 	}
 
-	// ============== Preflight (host sources) ==============
+	// ============== Preflight (selected disk filesystem) ==============
 	s.setState("preflight", 0, "Checking backup prerequisites")
+	filesystem, err := getDiskFilesystem(disk)
+	if err != nil {
+		return handleError(err, "Preflight check")
+	}
+	if err := validateBackupFilesystem(filesystem); err != nil {
+		return handleError(fmt.Errorf("disk %s: %w", disk, err), "Preflight check")
+	}
+
+	// ============== Preflight (host sources) ==============
 	dbDumpPath, err := preflightSources(paths)
 	if err != nil {
 		return handleError(err, "Preflight check")
@@ -193,6 +202,10 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 	layout, err := resolveBackupLayout(mountPoint)
 	if err != nil {
 		return handleError(err, "Mount point validation")
+	}
+
+	if err := checkMountWritable(layout.mountPoint, filesystem); err != nil {
+		return handleError(err, "Preflight check")
 	}
 
 	slog.Info("Ensuring backup directory exists...", "backupRoot", layout.root)
@@ -618,6 +631,26 @@ func truncateText(text string, maxLen int) string {
 		return text
 	}
 	return "..." + text[len(text)-maxLen:]
+}
+
+func getDiskFilesystem(disk string) (string, error) {
+	cmd := exec.Command("lsblk", "-no", "FSTYPE", "/dev/"+disk)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			return "", fmt.Errorf("lsblk %s filesystem: %w: %s", disk, err, detail)
+		}
+		return "", fmt.Errorf("lsblk %s filesystem: %w", disk, err)
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed, nil
+		}
+	}
+	return "", nil
 }
 
 func getDiskMountPoint(disk string) (string, error) {

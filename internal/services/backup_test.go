@@ -278,6 +278,40 @@ func TestEstimateBackupSpace(t *testing.T) {
 	})
 }
 
+func TestValidateBackupFilesystem(t *testing.T) {
+	for _, filesystem := range []string{"exfat", "NTFS", " ext4 "} {
+		if err := validateBackupFilesystem(filesystem); err != nil {
+			t.Errorf("validateBackupFilesystem(%q) returned error: %v", filesystem, err)
+		}
+	}
+	for _, filesystem := range []string{"", "vfat", "iso9660", "zfs_member"} {
+		err := validateBackupFilesystem(filesystem)
+		if err == nil {
+			t.Errorf("validateBackupFilesystem(%q) succeeded, want error", filesystem)
+			continue
+		}
+		if !strings.Contains(err.Error(), "supported filesystems") {
+			t.Errorf("validateBackupFilesystem(%q) error %q should list supported filesystems", filesystem, err)
+		}
+	}
+}
+
+func TestCheckMountWritable(t *testing.T) {
+	if err := checkMountWritable(t.TempDir(), "ext4"); err != nil {
+		t.Fatalf("checkMountWritable on writable temp dir returned error: %v", err)
+	}
+	if err := checkMountWritable(filepath.Join(t.TempDir(), "missing"), "ext4"); err == nil {
+		t.Fatal("expected error for missing mount point")
+	}
+}
+
+func TestReadOnlyFilesystemError(t *testing.T) {
+	err := readOnlyFilesystemError("/media/usb", "apfs")
+	if err == nil || !strings.Contains(err.Error(), "read-only") || !strings.Contains(err.Error(), "apfs") {
+		t.Fatalf("unexpected read-only error: %v", err)
+	}
+}
+
 func TestCheckWritableDir(t *testing.T) {
 	dir := t.TempDir()
 	if err := checkWritableDir(dir); err != nil {
