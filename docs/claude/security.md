@@ -113,8 +113,8 @@ File system & backup security
 - Backups may contain sensitive config files and DB dumps.
   - Encrypt backups at rest on external media (GPG or LUKS) or require physical handling policies.
   - Avoid writing unencrypted DB dumps to world-readable locations.
-- When using exFAT on USB:
-  - Understand exFAT does not support POSIX permissions — prefer encrypting the backup or using a filesystem that supports ownership/mode if you need to preserve them.
+- When using exFAT (or other removable-media filesystems) on USB:
+  - Understand exFAT does not support POSIX permissions — prefer encrypting the backup or using a filesystem that supports ownership/mode if you need to preserve them. Read-only mounts are rejected by backup preflight.
   - Require manual confirmation before writing to removable media and show destination/freespace to user.
 - Backup history JSON files:
   - Store them with restrictive permissions (`0600`) and avoid embedding secrets there.

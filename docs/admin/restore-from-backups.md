@@ -1,6 +1,7 @@
 NOTE: just draft with notes for admins to retore in command line. there is currently no UI restore
 
-1. setup server like it's a fresh server - DO NOT start Immich yet. Mount the backup drive and unzip the latest `immich-server-backup/config/config-YYYYMMDD-HHMMSS.zip`
+1. setup server like it's a fresh server - DO NOT start Immich yet. Mount the backup drive and unzip the latest `immich-server-backup/config/config-YYYYMMDD-HHMMSS.zip`.
+   - The backup is a plain `library/` mirror plus `config/` zip, so restoring only needs read access to the disk; it does not need to be writable on the restore host. On Linux, HFS+/APFS disks are usually easiest to read on macOS if no writable Linux driver is available.
 2. copy (replace existing one from fresh install) `essential/nixconfig.json` from latest backup into `/etc/nixos/nixconfig.json`
 3. copy (replace existing one from fresh install) `essential/immich-config.json` from backup into `/tank/immich/immich-config.json`
 4. copy (preferrably using rsync -a) the `immich-server-backup/library/` folder contents from backups into `/tank/immich/library/`

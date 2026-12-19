@@ -14,7 +14,7 @@ Audience: contributors who will modify backup logic, handlers that surface backu
 - Non-blocking UI: backups run asynchronously while the web UI remains responsive.
 - Observable progress: surface percent + file counts + current file via HTMX-driven polling.
 - Safety: prevent concurrent backups, ensure safe unmount, and provide rollback/clear error state.
-- Minimal host assumptions: prefer portable commands (rsync, udisksctl) and exFAT for USB compatibility.
+- Minimal host assumptions: prefer portable commands (rsync, udisksctl) and exFAT as the recommended cross-platform USB filesystem while allowing other supported writable filesystems.
 
 ---
 
@@ -50,9 +50,9 @@ The canonical types are defined in `internal/services/backup.go` and persisted t
 ## High-level Backup Workflow
 
 1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService` to start an asynchronous job. If a backup is already running, the handler returns an error message.
-2. `BackupService` launches a goroutine, sets `BackupState` to `preflight`, and validates host sources: library directory, required config files, and the newest DB dump in `/tank/immich/backups` (selected deterministically in Go).
+2. `BackupService` launches a goroutine, sets `BackupState` to `preflight`, checks the selected partition's filesystem type against the allowlist, and validates host sources: library directory, required config files, and the newest DB dump in `/tank/immich/backups` (selected deterministically in Go).
 3. The service resolves the disk mount point via `lsblk`, mounts the disk with `udisksctl` only if needed, and remembers whether this run mounted it.
-4. Validate the mount point, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + 256 MiB margin vs. available bytes). Any failure sets error state and records history once, cleaning up anything this run started.
+4. Validate the mount point, reject read-only mounts (`statfs` `ST_RDONLY`) with an actionable error, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + 256 MiB margin vs. available bytes). Any failure sets error state and records history once, cleaning up anything this run started. No backup directories or files are created on unsupported or read-only targets.
 5. Config backup phase:
    - Stage in an `os.MkdirTemp` directory (cleaned up on every path).
    - Gather essential files: `nixconfig.json`, `immich-config.json`, and the preflight-selected DB dump.
@@ -107,14 +107,15 @@ Implementation notes:
 
 ## Disk Eligibility & Mounting Rules
 
-A disk is eligible if:
-- Device path indicates USB (udev attributes or sysfs check).
-- Contains an exFAT partition (cross-platform compatibility).
-- Is mountable with `udisksctl` or the configured mount helper.
-- Has at least X GB free (optionally configured) to hold the expected backup.
+A disk appears in the picker if:
+- Its parent device reports USB transport in `lsblk`.
+- Its partition `fstype` is in the explicit allowlist in `internal/config/types.go`: `exfat`, `ntfs`, `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `hfsplus`, or `apfs`. `vfat`/FAT32 is intentionally excluded because its 4 GiB per-file limit can fail mid-backup for video libraries. Unsupported filesystem types are hidden from the picker.
+
+Eligibility is only a candidate filter. Backup preflight re-checks the filesystem type, then requires the partition to mount read-write (`statfs` `ST_RDONLY` check plus a write-probe file before any backup writes). Thus HFS+/APFS partitions may be listed when detected, but read-only mounts—common for those filesystems on Linux—are rejected with a clear error and no partial backup. Unmounted partitions are mounted with `udisksctl`; partitions already mounted are used as-is and left mounted. Disks are never formatted.
 
 Failure modes:
 - If mount fails, present user with a clear error: "Unable to mount disk: <reason>".
+- If the filesystem type is unsupported or the mount is read-only, fail preflight with an actionable message and record history; do not create backup directories.
 - If insufficient space, abort with `Status = error` and record history.
 
 ---

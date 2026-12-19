@@ -89,18 +89,19 @@ ls -l /tank/immich-config/
 - Ensure the backup destination disk is writeable and not mounted read-only.
 
 ### 3) Backup fails to mount or disk not eligible
-Symptoms: Backup state goes to `error` quickly; history entry shows mount failure.
+Symptoms: Backup state goes to `error` quickly; history entry shows mount failure, unsupported filesystem, or read-only target.
 
 Checks and fixes:
-- Verify disk presence and partition type (`exFAT` expected):
+- Verify disk presence, filesystem type, and mount options. Supported filesystem types are exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, and APFS; the mount must be `rw` (read-only mounts, common for APFS/HFS+ on Linux, are rejected):
 ```/dev/null/commands.md#L23-27
 lsblk -f
 blkid
+findmnt -o TARGET,FSTYPE,OPTIONS
 udisksctl monitor
 ```
-- Attempt manual mount to replicate the failure.
+- Attempt manual mount to replicate the failure. For NTFS, make sure the NixOS host has a writable NTFS driver (`ntfs3` or `ntfs-3g`) available; for HFS+/APFS, Linux write support depends on installed drivers/tooling.
 - Check that `udisksctl` (or configured mount helper) is installed and works for automatic mounting.
-- Ensure the disk has sufficient free space.
+- Ensure the disk has sufficient free space. No formatting is performed by the app.
 
 Look at `backup-history.json` and application logs for the specific mount error message.
 

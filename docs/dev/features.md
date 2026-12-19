@@ -31,7 +31,7 @@ Most critical and most complicated function to build - UX will be key.
     - Also admin password reset for Caddy basic auth to webUI
   - [ ] Internal restore points (NixOS configs, Immich Config, Immich DB, ZFS snapshots)
   - [ ] External USB Backups (Photo Libraries, NixOS configs, Immich Config, Immich DB)
-    - File System will be exFAT for user access to library regardless of the system used
+    - File System will be exFAT for user access to library regardless of the system used (recommended; other supported writable USB filesystems are also allowed)
     - Not sure which scheduling options to provide - Scheduled (keep plugged in), Automatic (when plugged in), Manual (kick off in webUI)
     - (maybe - maybe optional) Encrypt .zip with all configs & DB to protect sensitive credentials
   - [ ] Syncthing - Need to look into this one quite a bit more. Hope to not have to introduce another UI to implement. Regardless, will likely require detailed guide for setting up target destination (receive only, versions, encryption/decryption).
