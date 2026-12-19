@@ -18,7 +18,7 @@ If no `.par2` files are present, skip this step; parity data is optional and not
 4. copy (preferrably using rsync -a) the `immich-server-backup/library/` folder contents from backups into `/tank/immich/library/`
 5. [official instructions from Immich](https://docs.immich.app/administration/backup-and-restore/#manual-backup-and-restore). They are modified below for the expected environment:
 ```
-cd /tank/immich-config
+cd /tank/immich-compose
 docker compose down -v
 rm -rf /tank/immich/pgdata/*
 docker compose pull

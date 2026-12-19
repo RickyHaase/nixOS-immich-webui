@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -53,27 +54,62 @@ func makeValidBackupPaths(t *testing.T) (backupPaths, string) {
 }
 
 func TestResolveBackupLayout(t *testing.T) {
-	layout, err := resolveBackupLayout("  /media/usb  \n")
+	mount := t.TempDir()
+	layout, err := resolveBackupLayout("  " + mount + " \n")
 	if err != nil {
 		t.Fatalf("resolveBackupLayout returned error: %v", err)
 	}
-	if layout.mountPoint != "/media/usb" {
-		t.Fatalf("mountPoint = %q, want /media/usb", layout.mountPoint)
+	resolvedMount, err := filepath.EvalSymlinks(mount)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if layout.root != "/media/usb/immich-server-backup" {
-		t.Fatalf("root = %q, want /media/usb/immich-server-backup", layout.root)
+	if layout.mountPoint != resolvedMount {
+		t.Fatalf("mountPoint = %q, want %q", layout.mountPoint, resolvedMount)
 	}
-	if layout.libraryDir != "/media/usb/immich-server-backup/library" {
+	if layout.root != filepath.Join(resolvedMount, BackupRootName) {
+		t.Fatalf("root = %q", layout.root)
+	}
+	if layout.libraryDir != filepath.Join(resolvedMount, BackupRootName, libraryDirName) {
 		t.Fatalf("libraryDir = %q", layout.libraryDir)
 	}
-	if layout.configDir != "/media/usb/immich-server-backup/config" {
+	if layout.configDir != filepath.Join(resolvedMount, BackupRootName, configDirName) {
 		t.Fatalf("configDir = %q", layout.configDir)
 	}
 
-	for _, mountPoint := range []string{"", "   ", "media/usb", "/", "/.."} {
+	for _, mountPoint := range []string{"", "   ", "media/usb", "/", "/..", filepath.Join(t.TempDir(), "missing")} {
 		if _, err := resolveBackupLayout(mountPoint); err == nil {
 			t.Errorf("resolveBackupLayout(%q) succeeded, want error", mountPoint)
 		}
+	}
+}
+
+func TestResolveBackupLayoutRejectsSymlinkedBackupPaths(t *testing.T) {
+	outside := t.TempDir()
+
+	t.Run("backup root symlink", func(t *testing.T) {
+		mount := t.TempDir()
+		if err := os.Symlink(outside, filepath.Join(mount, BackupRootName)); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+		if _, err := resolveBackupLayout(mount); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("resolveBackupLayout symlink error = %v", err)
+		}
+	})
+
+	for _, entry := range []string{libraryDirName, configDirName} {
+		t.Run(entry+" symlink", func(t *testing.T) {
+			mount := t.TempDir()
+			root := filepath.Join(mount, BackupRootName)
+			if err := os.Mkdir(root, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(root, entry)); err != nil {
+				t.Skipf("cannot create symlink: %v", err)
+			}
+			if _, err := resolveBackupLayout(mount); err == nil || !strings.Contains(err.Error(), "symlink") {
+				t.Fatalf("resolveBackupLayout symlink error = %v", err)
+			}
+		})
 	}
 }
 
@@ -512,6 +548,67 @@ func TestBackupLibraryMirrorsAndDeletes(t *testing.T) {
 	}
 }
 
+func TestBackupLibraryRejectsSymlinkedDestination(t *testing.T) {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		t.Skip("rsync not available")
+	}
+	paths, _ := makeValidBackupPaths(t)
+	writeTestFile(t, filepath.Join(paths.libraryDir, "a.jpg"), "a")
+
+	mount := t.TempDir()
+	layout, err := resolveBackupLayout(mount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(layout.root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, layout.libraryDir); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	service := NewBackupService()
+	if err := service.backupLibrary(layout, paths, false); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("backupLibrary symlink error = %v", err)
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("library backup wrote outside backup root: %v", entries)
+	}
+}
+
+func TestBackupConfigsRejectsSymlinkedConfigDir(t *testing.T) {
+	paths, dumpPath := makeValidBackupPaths(t)
+	mount := t.TempDir()
+	layout, err := resolveBackupLayout(mount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(layout.root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, layout.configDir); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	service := NewBackupService()
+	if _, err := service.backupConfigs(layout, paths, dumpPath); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("backupConfigs symlink error = %v", err)
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("config backup wrote outside backup root: %v", entries)
+	}
+}
+
 func TestParseRsyncProgress(t *testing.T) {
 	progress := parseRsyncProgress("    123,456,789  45%  123.45MB/s    0:12:34 (xfr#123, to-chk=456/789)")
 	if !progress.HasPercent || progress.Percent != 45 {
@@ -594,8 +691,8 @@ func TestBackupHistorySaveAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0644 {
-		t.Fatalf("history permissions = %o, want 0644", info.Mode().Perm())
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("history permissions = %o, want 0600", info.Mode().Perm())
 	}
 
 	loaded, err := loadBackupHistoryFrom(historyPath)
@@ -638,6 +735,56 @@ func TestBackupHistoryPrunesEntries(t *testing.T) {
 	}
 	if loaded.Backups[0].DiskUsed == "first" {
 		t.Fatal("oldest entry should have been pruned")
+	}
+}
+
+func TestBackupRunIsSingleFlight(t *testing.T) {
+	service := NewBackupService()
+	run, err := service.beginBackup(true, true)
+	if err != nil {
+		t.Fatalf("beginBackup returned error: %v", err)
+	}
+	if _, err := service.beginBackup(false, false); !errors.Is(err, ErrBackupInProgress) {
+		t.Fatalf("second beginBackup error = %v, want ErrBackupInProgress", err)
+	}
+	state := service.GetState()
+	if !state.InProgress || state.Status != "starting" || !state.ParityRequested || state.ParityStatus != parityStatusNotRun {
+		t.Fatalf("claimed state = %+v", state)
+	}
+
+	service.setComplete(100, "Backup completed successfully")
+	if service.GetState().InProgress {
+		t.Fatal("complete state still reports InProgress")
+	}
+	if _, err := service.beginBackup(false, false); err != nil {
+		t.Fatalf("beginBackup after completion returned error: %v", err)
+	}
+
+	// The old completion timer must not wipe a newer backup's state.
+	service.resetStateIfComplete(run.startTime)
+	state = service.GetState()
+	if !state.InProgress {
+		t.Fatal("resetStateIfComplete cleared a newer backup")
+	}
+}
+
+func TestCompleteStatePreservesParityWarning(t *testing.T) {
+	service := NewBackupService()
+	service.state = BackupState{
+		InProgress:      true,
+		Status:          "parity",
+		ParityRequested: true,
+		ParityStatus:    parityStatusFailed,
+		ParityError:     "par2 create failed",
+		StartTime:       time.Now(),
+	}
+	service.setComplete(100, "Backup completed (parity generation failed; backup files intact)")
+	state := service.GetState()
+	if state.InProgress || state.Status != "complete" {
+		t.Fatalf("complete state = %+v", state)
+	}
+	if !state.ParityRequested || state.ParityStatus != parityStatusFailed || state.ParityError != "par2 create failed" {
+		t.Fatalf("parity fields lost: %+v", state)
 	}
 }
 

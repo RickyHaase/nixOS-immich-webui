@@ -14,6 +14,7 @@ Audience: contributors who will modify backup logic, handlers that surface backu
 - Non-blocking UI: backups run asynchronously while the web UI remains responsive.
 - Observable progress: surface percent + file counts + current file via HTMX-driven polling.
 - Safety: prevent concurrent backups, ensure safe unmount, and provide rollback/clear error state.
+- Write boundary: only under `<mountpoint>/immich-server-backup/`; resolve the mount point and reject symlinked backup directories before writing.
 - Minimal host assumptions: prefer portable commands (rsync, udisksctl) and exFAT as the recommended cross-platform USB filesystem while allowing other supported writable filesystems.
 
 ---
@@ -21,8 +22,8 @@ Audience: contributors who will modify backup logic, handlers that surface backu
 ## Key Data Structures (conceptual)
 
 - `BackupState`
-  - `InProgress` (bool) — whether a backup is active
-  - `Status` (string) — one of `idle`, `preflight`, `mounting`, `configs`, `library`, `parity`, `unmounting`, `complete`, `error`
+  - `InProgress` (bool) — whether a backup is active; cleared when status becomes `complete` or `error`
+  - `Status` (string) — one of `idle`, `starting`, `preflight`, `mounting`, `configs`, `library`, `parity`, `unmounting`, `complete`, `error`
   - `CurrentStep` (string) — human text describing current action
   - `ProgressPercent` (int) — 0..100 overall progress
   - `TotalFiles` (int64) — expected total file count (from rsync)
@@ -55,10 +56,11 @@ The canonical types are defined in `internal/services/backup.go` and persisted t
 
 ## High-level Backup Workflow
 
-1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService` to start an asynchronous job. If a backup is already running, the handler returns an error message.
+1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService.StartBackup` to atomically claim the single backup slot and launch an asynchronous job. If a backup is already running, the claim fails with `ErrBackupInProgress` and the handler returns a conflict message. History updates are serialized with a mutex.
+   - Progressive enhancement: the form has `method="post" action="/backup"`. HTMX submissions receive an inline started/error fragment; non-JS submissions receive a `303 See Other` redirect to `/backupstatus`, which renders a full page that refreshes while a backup is active. The root page includes disk options inline and can refresh them via `/disks` without requiring JavaScript for the basic POST flow.
 2. `BackupService` launches a goroutine, sets `BackupState` to `preflight`, checks the selected partition's filesystem type against the allowlist, and validates host sources: library directory, required config files, and the newest DB dump in `/tank/immich/backups` (selected deterministically in Go).
 3. The service resolves the disk mount point via `lsblk`, mounts the disk with `udisksctl` only if needed, and remembers whether this run mounted it.
-4. Validate the mount point, reject read-only mounts (`statfs` `ST_RDONLY`) with an actionable error, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + optional parity reserve + 256 MiB margin vs. available bytes). If parity is requested, preflight also verifies `par2` (par2cmdline) is available. Any failure sets error state and records history once, cleaning up anything this run started. No backup directories or files are created on unsupported or read-only targets.
+4. Validate the mount point (canonicalize via `filepath.EvalSymlinks`, reject `/`, missing paths, and existing symlinks or non-directories at the backup root, `library/`, and `config/`), reject read-only mounts (`statfs` `ST_RDONLY`) with an actionable error, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + optional parity reserve + 256 MiB margin vs. available bytes). The estimate is intentionally conservative and reserves the full library size even for repeat backups. If parity is requested, preflight also verifies `par2` (par2cmdline) is available. Any failure unmounts a disk this run mounted, records history once, clears the in-progress claim, and sets error state. No backup directories or files are created on unsupported or read-only targets.
 5. Config backup phase:
    - Stage in an `os.MkdirTemp` directory (cleaned up on every path).
    - Gather essential files: `nixconfig.json`, `immich-config.json`, and the preflight-selected DB dump.
@@ -73,12 +75,12 @@ The canonical types are defined in `internal/services/backup.go` and persisted t
    - Capture stderr and include a tail in the returned error and history if rsync fails.
 7. Optional parity phase (when requested):
    - Runs only after rsync copy/verify succeeds and before unmount, inside `<BackupRoot>/config/`, next to the newly created `config-YYYYMMDD-HHMMSS.zip`.
-   - Generates a fixed 10% PAR2 recovery set (`config-YYYYMMDD-HHMMSS.zip.par2` plus `.vol*.par2` recovery files) via `par2 create -r10 -n1`.
+   - Generates a fixed 10% PAR2 recovery set (`config-YYYYMMDD-HHMMSS.zip.par2` plus `.vol*.par2` recovery files) via `par2 create -r10 -n1`. Existing `.par2` artifacts for the archive are refused, output files are checked to be regular files, and generated parity artifacts are cleaned up if generation fails.
    - Scope is intentionally limited to the config/database archive (v1); `library/` files are not covered, which keeps runtime and storage cost bounded.
    - Failure policy: if copy/verify succeeded but parity generation failed, the backup history entry stays `Status = success` with `ParityStatus = failed` and `ParityError` populated; the UI shows success with a parity warning because the primary backup artifacts are intact. If the backup fails before parity, requested parity is recorded as `not_run`.
    - Recovery tool links (also in the config zip readme and restore doc): macOS [ModernPAR](https://github.com/smandable/ModernPAR), Windows [MultiPar](https://github.com/Yutaka-Sawada/MultiPar) or [QuickPar](http://quickpar.org.uk/), Linux [par2cmdline](https://github.com/Parchive/par2cmdline).
-8. Unmount the disk only if this run mounted it; pre-mounted disks stay mounted. On failure, best-effort unmount runs only for disks mounted by this run.
-9. Update `backup-history.json` atomically and set `Status = complete` or `error`. Allow the UI to poll final status and briefly show a success message.
+8. Unmount the disk only if this run mounted it; pre-mounted disks stay mounted. On failure, best-effort unmount runs only for disks mounted by this run and completes before history/error state is published.
+9. Update `backup-history.json` atomically, then set `Status = complete` (clearing `InProgress` while preserving parity fields so the completion/parity-warning fragment renders) or `error`. The UI polls the final status, shows the completion result briefly, then resets to `idle` after 2 seconds only if no newer backup has started.
 
 ---
 
@@ -135,10 +137,12 @@ Failure modes:
 ## History Management
 
 - File: location determined by `BackupHistoryFile` in `internal/config/paths_*.go`.
-- Format: JSON array of `BackupHistoryEntry` objects (pretty-printed).
+- Format: JSON object `{"backups": [ ... ]}` containing a `BackupHistoryEntry` array (pretty-printed).
 - Retention: automatically prune to the last 100 entries on save.
+- Permissions: history files are written with mode `0600`.
 - Writes must be atomic:
-  - Write to a temp file in the same directory, fsync, then `os.Rename` to final file.
+  - Write to a temp file in the same directory, fsync, chmod `0600`, then `os.Rename` to final file.
+  - `AddBackupEntry` holds a mutex across load-modify-save so concurrent entries cannot overwrite each other.
 - Reads are tolerant: if the file is missing, return empty history. If it is corrupt JSON, rename it to `<file>.corrupt-<timestamp>` for evidence, log a warning, and start fresh; I/O errors still fail loudly.
 
 ---
@@ -158,7 +162,7 @@ Failure modes:
 
 Testing recommendations:
 - Unit-test parsing logic for rsync lines and mapping to progress.
-- Unit-test parity path validation and par2 invocation with a fake `par2` script; when `par2` is installed, the integration test generates parity, corrupts the archive, and verifies repair restores the original bytes.
+- Unit-test mount-point/layout canonicalization and rejection of symlinked backup paths, parity path validation and par2 invocation with a fake `par2` script, complete-state parity-warning fragment rendering, and non-JS/full-page status responses; when `par2` is installed, the integration test generates parity, corrupts the archive, and verifies repair restores the original bytes.
 - Integration tests (manual or CI with loopback mounts) for:
   - Full backup with small sample library.
   - `--checksum` path for correctness and performance.
@@ -179,7 +183,7 @@ Troubleshooting quick checklist:
 - Preflight/layout/space checks: `internal/services/backup_preflight.go`.
 - Optional par2 parity helpers: `internal/services/backup_parity.go`.
 - Disk discovery/mount helpers: `internal/system/commands.go`.
-- Templates for status fragments: `internal/templates/web/backup_status.html` and `backup_dashboard.html`.
+- Templates for status fragments: `internal/templates/web/backup_status.html`, with disk options/fallbacks in `disk_options.html` and `no_disks.html`.
 - History file path: `internal/config/paths_prod.go` and `paths_dev.go`.
 
 When changing behavior:

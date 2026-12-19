@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -80,20 +81,79 @@ func resolveBackupLayout(mountPoint string) (backupLayout, error) {
 	if err != nil {
 		return backupLayout{}, err
 	}
+	resolved, err := filepath.EvalSymlinks(cleaned)
+	if err != nil {
+		return backupLayout{}, fmt.Errorf("cannot resolve mount point %s: %w", cleaned, err)
+	}
+	resolved, err = validateMountPoint(resolved)
+	if err != nil {
+		return backupLayout{}, err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return backupLayout{}, fmt.Errorf("cannot access mount point %s: %w", resolved, err)
+	}
+	if !info.IsDir() {
+		return backupLayout{}, fmt.Errorf("mount point is not a directory: %s", resolved)
+	}
 
 	layout := backupLayout{
-		mountPoint: cleaned,
-		root:       filepath.Join(cleaned, BackupRootName),
+		mountPoint: resolved,
+		root:       filepath.Join(resolved, BackupRootName),
 	}
 	layout.libraryDir = filepath.Join(layout.root, libraryDirName)
 	layout.configDir = filepath.Join(layout.root, configDirName)
 
 	for _, target := range []string{layout.root, layout.libraryDir, layout.configDir} {
-		if !pathWithin(cleaned, target) {
-			return backupLayout{}, fmt.Errorf("backup path %s escapes mount point %s", target, cleaned)
+		if !pathWithin(resolved, target) {
+			return backupLayout{}, fmt.Errorf("backup path %s escapes mount point %s", target, resolved)
+		}
+		if err := checkExistingBackupDir(target); err != nil {
+			return backupLayout{}, err
 		}
 	}
 	return layout, nil
+}
+
+// checkExistingBackupDir rejects existing symlinks and non-directories at a
+// path inside the backup root. Missing paths are allowed and created later.
+func checkExistingBackupDir(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cannot inspect backup path %s: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to use symlinked backup path %s", path)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("backup path is not a directory: %s", path)
+	}
+	return nil
+}
+
+// ensureBackupDirectory creates path if missing and rejects symlinks or
+// non-directories. Its parent must already be a validated real directory.
+func ensureBackupDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if mkErr := os.Mkdir(path, 0755); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			return fmt.Errorf("create backup directory %s: %w", path, mkErr)
+		}
+		info, err = os.Lstat(path)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot inspect backup directory %s: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to use symlinked backup directory %s", path)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("backup path is not a directory: %s", path)
+	}
+	return nil
 }
 
 func validateMountPoint(mountPoint string) (string, error) {
@@ -163,7 +223,8 @@ func readOnlyFilesystemError(mountPoint, filesystem string) error {
 	)
 }
 
-// pathWithin reports whether target is strictly inside base.
+// pathWithin reports whether target is lexically strictly inside base.
+// Callers must also resolve the mount point and reject symlinked directories.
 func pathWithin(base, target string) bool {
 	rel, err := filepath.Rel(filepath.Clean(base), filepath.Clean(target))
 	if err != nil {

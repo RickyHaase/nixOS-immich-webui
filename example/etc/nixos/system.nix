@@ -30,7 +30,6 @@ in
 
   # Essential system packages
   environment.systemPackages = with pkgs; [
-    zip  # Required for backup functionality
     par2cmdline  # Optional: generates 10% parity data for config/database backup archives
   ];
 

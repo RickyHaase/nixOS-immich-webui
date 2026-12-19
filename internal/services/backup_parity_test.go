@@ -38,7 +38,7 @@ func TestGenerateParityRunsPar2NextToArchive(t *testing.T) {
 	archivePath := filepath.Join(layout.configDir, archiveName)
 	writeTestFile(t, archivePath, "archive contents")
 
-	logPath := installFakePar2(t, ": > \"$5\"\n")
+	logPath := installFakePar2(t, ": > \"$5\"\n: > \"$6.vol0+1.par2\"\n")
 	if err := generateParity(layout, archivePath); err != nil {
 		t.Fatalf("generateParity returned error: %v", err)
 	}
@@ -68,6 +68,9 @@ func TestGenerateParityRunsPar2NextToArchive(t *testing.T) {
 	if info, err := os.Stat(archivePath + ".par2"); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("parity index was not created: %v", err)
 	}
+	if info, err := os.Stat(archivePath + ".vol0+1.par2"); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("parity recovery volume was not created: %v", err)
+	}
 }
 
 func TestGenerateParityRejectsOutsideBackupRoot(t *testing.T) {
@@ -94,10 +97,17 @@ func TestGenerateParityFailureIncludesDetails(t *testing.T) {
 	archivePath := filepath.Join(layout.configDir, "config-20260101-120000.zip")
 	writeTestFile(t, archivePath, "archive contents")
 
-	installFakePar2(t, "echo 'simulated par2 failure' >&2\nexit 1\n")
+	installFakePar2(t, ": > \"$5\"\n: > \"$6.vol0+1.par2\"\necho 'simulated par2 failure' >&2\nexit 1\n")
 	err = generateParity(layout, archivePath)
 	if err == nil || !strings.Contains(err.Error(), "par2 create failed") || !strings.Contains(err.Error(), "simulated par2 failure") {
 		t.Fatalf("generateParity failure error = %v", err)
+	}
+	leftovers, err := filepath.Glob(archivePath + "*.par2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("parity failure left artifacts behind: %v", leftovers)
 	}
 }
 
@@ -116,6 +126,76 @@ func TestGenerateParityRequiresIndexFile(t *testing.T) {
 	err = generateParity(layout, archivePath)
 	if err == nil || !strings.Contains(err.Error(), "index file is missing") {
 		t.Fatalf("generateParity missing index error = %v", err)
+	}
+}
+
+func TestGenerateParityRequiresRecoveryVolume(t *testing.T) {
+	layout, err := resolveBackupLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(layout.configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(layout.configDir, "config-20260101-120000.zip")
+	writeTestFile(t, archivePath, "archive contents")
+
+	installFakePar2(t, ": > \"$5\"\n")
+	err = generateParity(layout, archivePath)
+	if err == nil || !strings.Contains(err.Error(), "no recovery volume files") {
+		t.Fatalf("generateParity missing recovery volume error = %v", err)
+	}
+}
+
+func TestGenerateParityRefusesExistingArtifacts(t *testing.T) {
+	layout, err := resolveBackupLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(layout.configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(layout.configDir, "config-20260101-120000.zip")
+	writeTestFile(t, archivePath, "archive contents")
+	existingPath := archivePath + ".par2"
+	writeTestFile(t, existingPath, "existing parity")
+
+	installFakePar2(t, ": > \"$5\"\n: > \"$6.vol0+1.par2\"\n")
+	err = generateParity(layout, archivePath)
+	if err == nil || !strings.Contains(err.Error(), "refusing to overwrite existing parity files") {
+		t.Fatalf("generateParity existing artifact error = %v", err)
+	}
+	if data, err := os.ReadFile(existingPath); err != nil || string(data) != "existing parity" {
+		t.Fatalf("existing parity file was modified: %q, %v", data, err)
+	}
+}
+
+func TestGenerateParityRejectsSymlinkedConfigDir(t *testing.T) {
+	mount := t.TempDir()
+	layout, err := resolveBackupLayout(mount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(layout.root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, layout.configDir); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	archivePath := filepath.Join(layout.configDir, "config-20260101-120000.zip")
+	writeTestFile(t, archivePath, "archive contents")
+
+	installFakePar2(t, ": > \"$5\"\n: > \"$6.vol0+1.par2\"\n")
+	if err := generateParity(layout, archivePath); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("generateParity symlink error = %v", err)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(outside, "*.par2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("generateParity wrote outside backup root: %v", leftovers)
 	}
 }
 

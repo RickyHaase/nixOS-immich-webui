@@ -35,6 +35,8 @@ internal/templates/web/backup_dashboard.html
 
 !test/nixos/nixconfig.json
 !test/tank/immich/immich-config.json
+!test/tank/immich/library/.gitkeep
+!test/tank/immich/backups/2026-01-01-dev-dump.sql.gz
 !test/tank/immich-compose/*
 
 !example/etc/nixos/*

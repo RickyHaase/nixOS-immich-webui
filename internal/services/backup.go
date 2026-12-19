@@ -22,10 +22,16 @@ import (
 
 const maxBackupHistoryEntries = 100
 
+// ErrBackupInProgress is returned when another backup already owns the service.
+var ErrBackupInProgress = errors.New("a backup is already in progress")
+
+// backupHistoryMu serializes read-modify-write updates to the history file.
+var backupHistoryMu sync.Mutex
+
 // BackupState tracks the current state of a backup operation
 type BackupState struct {
 	InProgress      bool      `json:"inProgress"`
-	Status          string    `json:"status"` // "idle", "preflight", "mounting", "configs", "library", "parity", "unmounting", "complete", "error"
+	Status          string    `json:"status"` // "idle", "starting", "preflight", "mounting", "configs", "library", "parity", "unmounting", "complete", "error"
 	CurrentStep     string    `json:"currentStep"`
 	ProgressPercent int       `json:"progressPercent"`
 	TotalFiles      int64     `json:"totalFiles"`
@@ -102,12 +108,26 @@ func (s *BackupService) setError(errorMsg string) {
 	slog.Error("Backup error", "error", errorMsg)
 }
 
-// resetState resets the backup state to idle (thread-safe)
-func (s *BackupService) resetState() {
+// setComplete marks the backup complete and releases the in-progress slot while
+// preserving parity result fields for the completion status fragment.
+func (s *BackupService) setComplete(progressPercent int, currentStep string) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	s.state = BackupState{
-		Status: "idle",
+	s.state.Status = "complete"
+	s.state.InProgress = false
+	s.state.ProgressPercent = progressPercent
+	s.state.CurrentStep = currentStep
+	slog.Debug("Backup state updated", "status", "complete", "progress", progressPercent, "step", currentStep)
+}
+
+// resetStateIfComplete resets the state to idle only if no newer backup started.
+func (s *BackupService) resetStateIfComplete(startTime time.Time) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.state.Status == "complete" && s.state.StartTime.Equal(startTime) {
+		s.state = BackupState{
+			Status: "idle",
+		}
 	}
 }
 
@@ -119,41 +139,96 @@ func (s *BackupService) setParityResult(status, errorMsg string) {
 	s.state.ParityError = errorMsg
 }
 
-// BackupToUSB performs a complete backup to the specified USB disk
-func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includeParity bool) (string, error) {
-	slog.Debug("backupToUSB() - Start", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
+type backupRun struct {
+	startTime    time.Time
+	parityStatus string
+}
+
+// beginBackup atomically claims the single backup slot and initializes state.
+func (s *BackupService) beginBackup(verifyChecksum, includeParity bool) (backupRun, error) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.state.InProgress {
+		return backupRun{}, ErrBackupInProgress
+	}
 
 	parityStatus := parityStatusNotRequested
 	if includeParity {
 		parityStatus = parityStatusNotRun
 	}
-	parityError := ""
-
-	// Initialize backup state
-	s.stateMu.Lock()
+	startTime := time.Now()
 	s.state = BackupState{
 		InProgress:      true,
 		Status:          "starting",
 		CurrentStep:     "Initializing backup",
 		ProgressPercent: 0,
-		StartTime:       time.Now(),
+		StartTime:       startTime,
 		VerifyChecksum:  verifyChecksum,
 		ParityRequested: includeParity,
 		ParityStatus:    parityStatus,
 	}
-	s.stateMu.Unlock()
+	return backupRun{startTime: startTime, parityStatus: parityStatus}, nil
+}
 
-	startTime := time.Now()
+// StartBackup atomically claims the single backup slot and runs the backup in
+// the background. It returns ErrBackupInProgress if a backup is already active.
+func (s *BackupService) StartBackup(disk string, verifyChecksum bool, includeParity bool) error {
+	run, err := s.beginBackup(verifyChecksum, includeParity)
+	if err != nil {
+		return err
+	}
+
+	go func() {
+		slog.Info("Starting backup in background", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
+		if _, err := s.runBackup(disk, verifyChecksum, includeParity, run); err != nil {
+			slog.Error("| Backup failed |", "err", err)
+		} else {
+			slog.Info("| Backup completed successfully |")
+		}
+	}()
+	return nil
+}
+
+// BackupToUSB performs a complete backup to the specified USB disk synchronously.
+func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includeParity bool) (string, error) {
+	run, err := s.beginBackup(verifyChecksum, includeParity)
+	if err != nil {
+		return "", err
+	}
+	return s.runBackup(disk, verifyChecksum, includeParity, run)
+}
+
+func (s *BackupService) runBackup(disk string, verifyChecksum bool, includeParity bool, run backupRun) (string, error) {
+	slog.Debug("backupToUSB() - Start", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
+
+	startTime := run.startTime
+	parityStatus := run.parityStatus
+	parityError := ""
+
 	paths := defaultBackupPaths()
 	var (
 		mountedByUs      bool
 		unmountAttempted bool
 	)
 
+	cleanupMounted := func() {
+		if !mountedByUs || unmountAttempted {
+			return
+		}
+		unmountAttempted = true
+		if err := s.unmountDisk(disk); err != nil {
+			slog.Warn("Failed to unmount disk after backup failure", "disk", disk, "err", err)
+		}
+	}
+	// Best-effort cleanup on failure. Never unmount a disk we did not mount.
+	defer cleanupMounted()
+
 	// Helper function to handle errors and update history once per failure.
 	handleError := func(err error, step string) (string, error) {
+		// Finish cleanup and history before releasing the in-progress slot so
+		// another backup cannot start while this run still owns the disk.
+		cleanupMounted()
 		message := fmt.Sprintf("%s failed: %v", step, err)
-		s.setError(message)
 		if historyErr := AddBackupEntry(BackupHistoryEntry{
 			Timestamp:        time.Now(),
 			Status:           "failed",
@@ -168,17 +243,9 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includePar
 		}); historyErr != nil {
 			slog.Error("Failed to record failed backup in history", "err", historyErr)
 		}
+		s.setError(message)
 		return "", fmt.Errorf("%s: %w", step, err)
 	}
-
-	// Best-effort cleanup on failure. Never unmount a disk we did not mount.
-	defer func() {
-		if mountedByUs && !unmountAttempted {
-			if err := s.unmountDisk(disk); err != nil {
-				slog.Warn("Failed to unmount disk after backup failure", "disk", disk, "err", err)
-			}
-		}
-	}()
 
 	if err := validateDiskIdentifier(disk); err != nil {
 		return handleError(err, "Preflight check")
@@ -239,7 +306,7 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includePar
 	}
 
 	slog.Info("Ensuring backup directory exists...", "backupRoot", layout.root)
-	if err := os.MkdirAll(layout.root, 0755); err != nil {
+	if err := ensureBackupDirectory(layout.root); err != nil {
 		return handleError(err, "Create backup directory")
 	}
 
@@ -306,9 +373,8 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includePar
 	if parityStatus == parityStatusFailed {
 		completeStep = "Backup completed (parity generation failed; backup files intact)"
 	}
-	s.setState("complete", 100, completeStep)
-
-	// Add successful entry to history
+	// Add successful entry to history before publishing completion so another
+	// backup cannot start while this run is still recording its result.
 	if err := AddBackupEntry(BackupHistoryEntry{
 		Timestamp:        time.Now(),
 		Status:           "success",
@@ -323,10 +389,11 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includePar
 	}); err != nil {
 		slog.Error("Failed to record successful backup in history", "err", err)
 	}
+	s.setComplete(100, completeStep)
 
 	// Reset state after a brief moment
 	time.Sleep(2 * time.Second)
-	s.resetState()
+	s.resetStateIfComplete(startTime)
 
 	slog.Debug("backupToUSB() - End")
 	return "backup complete", nil
@@ -442,8 +509,14 @@ Generated: ` + time.Now().Format("2006-01-02 15:04:05")
 
 	// ============= ZIP AND SAVE =============
 	slog.Debug("Creating backup directory on USB disk", "configBackupDir", layout.configDir)
-	if err := os.MkdirAll(layout.configDir, 0755); err != nil {
-		return "", fmt.Errorf("create config backup directory %s: %w", layout.configDir, err)
+	if !pathWithin(layout.root, layout.configDir) {
+		return "", fmt.Errorf("refusing to write config backup outside backup root: %s", layout.configDir)
+	}
+	if err := ensureBackupDirectory(layout.root); err != nil {
+		return "", err
+	}
+	if err := ensureBackupDirectory(layout.configDir); err != nil {
+		return "", err
 	}
 
 	zipName := fmt.Sprintf("config-%s.zip", time.Now().Format(configZipLayout))
@@ -458,6 +531,9 @@ Generated: ` + time.Now().Format("2006-01-02 15:04:05")
 // writeZipAtomically writes a zip in the target directory and renames it into place
 // so an interrupted run never leaves a partial config-<timestamp>.zip behind.
 func writeZipAtomically(sourceDir, targetDir, fileName string) error {
+	if err := ensureBackupDirectory(targetDir); err != nil {
+		return err
+	}
 	tmpFile, err := os.CreateTemp(targetDir, ".config-*.zip.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary config zip in %s: %w", targetDir, err)
@@ -565,8 +641,11 @@ func (s *BackupService) backupLibrary(layout backupLayout, paths backupPaths, ve
 	if !pathWithin(layout.root, layout.libraryDir) {
 		return fmt.Errorf("refusing to sync library outside backup root: %s", layout.libraryDir)
 	}
-	if err := os.MkdirAll(layout.libraryDir, 0755); err != nil {
-		return fmt.Errorf("create library backup directory %s: %w", layout.libraryDir, err)
+	if err := ensureBackupDirectory(layout.root); err != nil {
+		return err
+	}
+	if err := ensureBackupDirectory(layout.libraryDir); err != nil {
+		return err
 	}
 
 	// A trailing slash mirrors the library contents into <BackupRoot>/library
@@ -868,7 +947,7 @@ func saveBackupHistoryTo(path string, history *BackupHistory) error {
 	if err := tmpFile.Close(); err != nil {
 		return fmt.Errorf("close temporary backup history %s: %w", tmpPath, err)
 	}
-	if err := os.Chmod(tmpPath, 0644); err != nil {
+	if err := os.Chmod(tmpPath, 0600); err != nil {
 		return fmt.Errorf("set backup history permissions: %w", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
@@ -883,6 +962,9 @@ func saveBackupHistoryTo(path string, history *BackupHistory) error {
 // AddBackupEntry adds a new entry to the backup history
 func AddBackupEntry(entry BackupHistoryEntry) error {
 	slog.Debug("AddBackupEntry()", "status", entry.Status, "timestamp", entry.Timestamp)
+
+	backupHistoryMu.Lock()
+	defer backupHistoryMu.Unlock()
 
 	history, err := LoadBackupHistory()
 	if err != nil {
