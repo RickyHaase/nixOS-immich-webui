@@ -89,7 +89,8 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 
 	selectedDisk := r.FormValue("select-disk")
 	verifyChecksum := r.FormValue("verify-backup") == "true"
-	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum)
+	includeParity := r.FormValue("include-parity") == "true"
+	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum, "parity", includeParity)
 
 	// Validate disk selection
 	disks, err := system.GetEligibleDisks()
@@ -115,8 +116,8 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 
 	// Start backup in background goroutine
 	go func() {
-		slog.Info("Starting backup in background", "disk", selectedDisk, "verify", verifyChecksum)
-		_, err := h.backupService.BackupToUSB(selectedDisk, verifyChecksum)
+		slog.Info("Starting backup in background", "disk", selectedDisk, "verify", verifyChecksum, "parity", includeParity)
+		_, err := h.backupService.BackupToUSB(selectedDisk, verifyChecksum, includeParity)
 		if err != nil {
 			slog.Error("| Backup failed |", "err", err)
 		} else {

@@ -29,6 +29,21 @@
 	</div>
 	{{end}}
 
+	{{if .State.ParityRequested}}
+	<div style="margin-top: 6px; font-size: 14px; color: #666;">
+		Parity data:
+		{{if eq .State.ParityStatus "success"}}
+			<span style="color: #28a745;">✓ generated (10%)</span>
+		{{else if eq .State.ParityStatus "failed"}}
+			<span style="color: #b36b00;">⚠ failed{{if .State.ParityError}}: {{.State.ParityError}}{{end}}</span>
+		{{else if eq .State.Status "parity"}}
+			<span style="color: #0066cc;">generating (10%)...</span>
+		{{else}}
+			<span style="color: #0066cc;">requested (10%, config/database archive)</span>
+		{{end}}
+	</div>
+	{{end}}
+
 	{{if .State.ErrorMessage}}
 	<div style="margin-top: 10px; padding: 10px; background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; border-radius: 4px;">
 		<strong>Error:</strong> {{.State.ErrorMessage}}
@@ -40,6 +55,17 @@
 <!-- Backup just completed - show for a moment, then refresh once more to show idle state -->
 <div hx-get="/backupstatus" hx-trigger="after 3s" hx-swap="outerHTML" style="padding: 10px; background: #d4edda; color: #155724; border: 1px solid #c3e6cb; border-radius: 4px; margin: 10px 0;">
 	<strong>✓ Backup Completed Successfully!</strong>
+	{{if .State.ParityRequested}}
+		{{if eq .State.ParityStatus "success"}}
+		<div style="margin-top: 5px; font-size: 14px;">Parity data: ✓ 10% par2 recovery files generated.</div>
+		{{else if eq .State.ParityStatus "failed"}}
+		<div style="margin-top: 8px; padding: 8px; background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; border-radius: 4px; font-size: 14px;">
+			<strong>⚠ Parity data was not generated</strong><br>
+			{{.State.ParityError}}<br>
+			Your backup files are intact; only the optional parity protection is missing.
+		</div>
+		{{end}}
+	{{end}}
 </div>
 
 {{else if eq .State.Status "error"}}
@@ -62,7 +88,7 @@
 		<div style="font-size: 14px; color: #666;">
 			Status:
 			{{if eq .LastBackup.Status "success"}}
-				<span style="color: #28a745;">✓ Success</span>
+				<span style="color: #28a745;">✓ Success</span>{{if eq .LastBackup.ParityStatus "failed"}} <span style="color: #b36b00;">(with parity warning)</span>{{end}}
 			{{else}}
 				<span style="color: #dc3545;">✗ Failed</span>
 			{{end}}
@@ -72,6 +98,16 @@
 			<br>Duration: {{.LastBackup.DurationSec}} seconds
 			{{if gt .LastBackup.FilesBackedUp 0}}
 				<br>Files: {{.LastBackup.FilesBackedUp}}
+			{{end}}
+			<br>Parity:
+			{{if not .LastBackup.ParityRequested}}
+				<span style="color: #666;">not requested</span>
+			{{else if eq .LastBackup.ParityStatus "success"}}
+				<span style="color: #28a745;">✓ generated (10%)</span>
+			{{else if eq .LastBackup.ParityStatus "failed"}}
+				<span style="color: #b36b00;">⚠ failed: {{.LastBackup.ParityError}}</span>
+			{{else}}
+				<span style="color: #b36b00;">requested but not run</span>
 			{{end}}
 		</div>
 	</div>

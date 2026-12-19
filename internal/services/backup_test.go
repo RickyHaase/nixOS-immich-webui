@@ -224,7 +224,7 @@ func TestEstimateBackupSpace(t *testing.T) {
 	writeTestFile(t, dumpPath, strings.Repeat("d", 50))
 	target := t.TempDir()
 
-	required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target)
+	required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, false)
 	if err != nil {
 		t.Fatalf("estimateBackupSpace returned error: %v", err)
 	}
@@ -234,6 +234,15 @@ func TestEstimateBackupSpace(t *testing.T) {
 	}
 	if available <= 0 {
 		t.Fatalf("available = %d, want positive", available)
+	}
+
+	parityRequired, _, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, true)
+	if err != nil {
+		t.Fatalf("estimateBackupSpace with parity returned error: %v", err)
+	}
+	wantParityRequired := wantRequired + 5 // 10% of the 50-byte dump, rounded up
+	if parityRequired != wantParityRequired {
+		t.Fatalf("parity required = %d, want %d", parityRequired, wantParityRequired)
 	}
 
 	t.Run("insufficient space", func(t *testing.T) {
@@ -258,7 +267,7 @@ func TestEstimateBackupSpace(t *testing.T) {
 		}
 		defer os.Remove(hugePath)
 
-		required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target)
+		required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, false)
 		if err == nil {
 			t.Fatal("expected insufficient space error")
 		}
@@ -271,7 +280,7 @@ func TestEstimateBackupSpace(t *testing.T) {
 	})
 
 	t.Run("missing target", func(t *testing.T) {
-		_, _, err := estimateBackupSpace(paths.libraryDir, dumpPath, filepath.Join(t.TempDir(), "missing"))
+		_, _, err := estimateBackupSpace(paths.libraryDir, dumpPath, filepath.Join(t.TempDir(), "missing"), false)
 		if err == nil {
 			t.Fatal("expected error for missing target")
 		}
@@ -387,7 +396,8 @@ func TestBackupConfigs(t *testing.T) {
 	}
 
 	service := NewBackupService()
-	if err := service.backupConfigs(layout, paths, dumpPath); err != nil {
+	zipPath, err := service.backupConfigs(layout, paths, dumpPath)
+	if err != nil {
 		t.Fatalf("backupConfigs returned error: %v", err)
 	}
 
@@ -397,6 +407,9 @@ func TestBackupConfigs(t *testing.T) {
 	}
 	if len(matches) != 1 {
 		t.Fatalf("found %d config zips, want 1: %v", len(matches), matches)
+	}
+	if zipPath != matches[0] {
+		t.Fatalf("backupConfigs zipPath = %q, want %q", zipPath, matches[0])
 	}
 	name := filepath.Base(matches[0])
 	suffix := strings.TrimPrefix(name, "config-")
@@ -448,6 +461,17 @@ func TestBackupConfigs(t *testing.T) {
 	}
 	if readme := entries["readme.txt"]; !strings.Contains(readme, "restore-from-backups.md") {
 		t.Errorf("readme.txt missing restore instructions link: %q", readme)
+	}
+	readme := entries["readme.txt"]
+	for _, link := range []string{
+		"https://github.com/smandable/ModernPAR",
+		"https://github.com/Yutaka-Sawada/MultiPar",
+		"http://quickpar.org.uk/",
+		"https://github.com/Parchive/par2cmdline",
+	} {
+		if !strings.Contains(readme, link) {
+			t.Errorf("readme.txt missing parity tool link %q", link)
+		}
 	}
 }
 
@@ -548,9 +572,11 @@ func TestSplitRsyncOutput(t *testing.T) {
 func TestBackupHistorySaveAndLoad(t *testing.T) {
 	historyPath := filepath.Join(t.TempDir(), "backup-history.json")
 	entry := BackupHistoryEntry{
-		Timestamp: time.Now(),
-		Status:    "success",
-		DiskUsed:  "sda1",
+		Timestamp:       time.Now(),
+		Status:          "success",
+		DiskUsed:        "sda1",
+		ParityRequested: true,
+		ParityStatus:    parityStatusSuccess,
 	}
 
 	if err := saveBackupHistoryTo(historyPath, &BackupHistory{Backups: []BackupHistoryEntry{entry}}); err != nil {
@@ -578,6 +604,9 @@ func TestBackupHistorySaveAndLoad(t *testing.T) {
 	}
 	if len(loaded.Backups) != 1 || loaded.Backups[0].DiskUsed != "sda1" {
 		t.Fatalf("loaded history = %+v", loaded.Backups)
+	}
+	if !loaded.Backups[0].ParityRequested || loaded.Backups[0].ParityStatus != parityStatusSuccess {
+		t.Fatalf("loaded parity fields = %+v", loaded.Backups[0])
 	}
 }
 
