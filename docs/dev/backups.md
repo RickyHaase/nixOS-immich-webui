@@ -6,19 +6,22 @@ This document describes the design constraints, current implementation, and futu
 
 1. **No Disk Formatting**: We will NOT format any disks. No data will ever be destroyed or overwritten except for that data which is in `[external drive]/immich-server-backup`.
 
-2. **exFAT Only**: We will ONLY support exFAT formatted disks. This ensures that user data backed up to that disk will be accessible by them no matter what system they are connected to.
-   - This results in a tricky situation with the above requirement, but users will have to pre-format their disks as exFAT before backups will work. Instructions for this process will be included in documentation.
-   - NTFS and APFS will not mount, maybe ext4 or ZFS could work since the drivers are there but they will not be tested.
-   - I would like to eventually also have a ZFS-based backup solution but anyone who wants that can use the admin.nix file to configure syncoid.
+2. **Supported Writable Filesystems**: USB backup partitions must use a filesystem on an explicit allowlist of common Linux-usable types: exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, and APFS. Discovery uses the on-disk `fstype` reported by `lsblk`; backup preflight then requires the partition to mount and pass a read-only/writability check before any files are written. Unsupported filesystems and read-only mounts (common for APFS/HFS+ on Linux) are rejected with an actionable error and no partial backup. No disk is ever formatted.
+   - exFAT remains the recommended cross-platform choice for USB backup disks.
+   - NTFS works read-write when Linux has the `ntfs3` kernel driver or `ntfs-3g` available.
+   - ext2/3/4, XFS, and Btrfs work when the matching Linux kernel support is available, but are not natively readable on Windows/macOS.
+   - HFS+ and APFS depend on Linux driver/tooling availability; journaled HFS+ and typical APFS volumes mount read-only or fail to mount on Linux and are rejected at preflight unless a writable driver is present.
+   - vfat/FAT32 is intentionally excluded because its 4 GiB per-file limit can fail mid-backup for video libraries; use exFAT or NTFS instead.
+   - ZFS is not supported as a USB backup target. Anyone who wants a ZFS-based backup can configure syncoid in `admin.nix`.
 
 3. **Shared Usage**: Users are welcome to use the backup HDD for other things so long as `/immich-server-backup` is expected to be overwritten during system backups.
 
 ## Current State of Backups
-- The webUI displays all exFAT partitions that are connected via USB as "eligible disks."
+- The webUI displays USB partitions with a supported filesystem as "eligible disks" and shows each partition's filesystem type in the picker. Unsupported filesystems are hidden; read-only mounts fail preflight with an actionable error.
 - The backup writes only under `<mountpoint>/immich-server-backup/`:
   - `library/` is a flat rsync mirror of `/tank/immich/library` (`--delete` is confined to this folder).
   - `config/config-YYYYMMDD-HHMMSS.zip` contains the essential config files, the latest existing Immich DB dump from `/tank/immich/backups`, supplemental compose/env/nix files, and a restore readme.
-- Before mounting or copying, preflight checks verify the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump + 256 MiB margin). Failures stop before writes and are reported in the UI and history with the failing phase.
+- Before mounting or copying, preflight checks verify the selected disk's filesystem type and mount readability/writability, the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump + 256 MiB margin). Failures stop before writes and are reported in the UI and history with the failing phase.
 - The disk is mounted only if needed and unmounted only when the backup mounted it; a disk that was already mounted is left mounted.
 - Config staging uses an OS temp directory cleaned up on every exit path, and the zip is written to a temp file then renamed into place.
 - Backup history is stored in a JSON file with atomic writes, capped at 100 entries; corrupt history files are preserved as `.corrupt-<timestamp>` and a fresh file is started.
@@ -26,7 +29,7 @@ This document describes the design constraints, current implementation, and futu
 
 ## Backup UX
 
-1. Connect USB disk (pre-formatted exFAT).
+1. Connect USB disk (pre-formatted with a supported writable filesystem; exFAT recommended).
 2. Select disk from dropdown in admin webUI.
 3. Click Backup.
 4. Progress bar or modal of some sort needs to start and the backup button is unclickable.
@@ -38,7 +41,7 @@ This document describes the design constraints, current implementation, and futu
 3. A process is spawned to start the new backup.
   - The program needs to keep track that 1) there is a backup in progress and 2) the progress of the backup to report back to the UI when it checks in.
 4. The backup process does the following:
-  - Runs preflight validation (sources, latest DB dump, target writability, free space).
+  - Runs preflight validation (disk filesystem type, read-only mount check, sources, latest DB dump, target writability, free space). Read-only or unsupported targets stop before any directories or files are created.
   - Copies the latest DB dump from `/tank/immich/backups` into the config zip (future improvement is to generate a new one at the time of backup request).
   - Copies all required config files and zips them with the DB dump into `config/config-YYYYMMDD-HHMMSS.zip` under `/usbdisk/immich-server-backup/`.
   - Performs an rsync of the Immich library folder into `/usbdisk/immich-server-backup/library`.
@@ -76,7 +79,7 @@ Need this function to get all eligible disks and return an array of disk objects
 
 Eligible disk:
 - Transport == USB
-- FSType == exFAT
+- FSType is in the USB backup allowlist defined in `internal/config/types.go` (exfat, ntfs, ext2, ext3, ext4, xfs, btrfs, hfsplus, apfs)
 
 Disk Object:
 ```
@@ -85,15 +88,16 @@ struct EligibleDisk {
     var size string
     var model string
     var name string
+    var filesystem string
 }
 ```
 
-Shell command from ChatGPT that works great:
+Historical shell equivalent (the real allowlist lives in `internal/config/types.go`):
 ```
 lsblk -J -o NAME,SIZE,FSTYPE,TRAN,MODEL,LABEL | jq -r '
   .blockdevices[] | select(.tran == "usb") as $disk |
-  $disk.children[]? | select(.fstype == "exfat") |
-  "\(.label // "No Label")" | \(.size) | \($disk.model) | \(.name)'
+  $disk.children[]? | select(.fstype | IN("exfat","ntfs","ext2","ext3","ext4","xfs","btrfs","hfsplus","apfs")) |
+  "\(.label // "No Label")" | \(.size) | \($disk.model) | \(.name) | \(.fstype)'
 ```
 
 #### Config files and DB backup
@@ -142,7 +146,7 @@ NOTE: need to figure out how to pass progress to webUI
 - Receive post request with device name
 - Run Get Disk Information
 - Compare received device name against eligible disks
-    - If no match, exit returning error for invalid request - disk DNE or is ineligible. Please use a USB disk with a partition formatted exFAT.
+    - If no match, exit returning error for invalid request - disk DNE or is ineligible. Please use a USB partition with a supported writable filesystem (exFAT recommended).
 - mount the disk
 - get the mount point
 - check if [mountpoint]/immich-server-backup exists

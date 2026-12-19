@@ -24,6 +24,9 @@ const (
 
 	// Reserve room for staging files, zip metadata, and temporary write overhead.
 	backupSpaceMarginBytes int64 = 256 * 1024 * 1024
+
+	// statfsReadOnlyFlag is ST_RDONLY from Linux statfs(2) flags.
+	statfsReadOnlyFlag = 0x1
 )
 
 // backupPaths holds the host-side source locations used by a backup run.
@@ -119,6 +122,45 @@ func validateDiskIdentifier(disk string) error {
 		return fmt.Errorf("invalid disk identifier: %q", disk)
 	}
 	return nil
+}
+
+// validateBackupFilesystem re-checks the partition filesystem type before
+// mounting. Discovery uses the same allowlist; this protects direct callers and
+// selections that became stale.
+func validateBackupFilesystem(filesystem string) error {
+	cleaned := strings.ToLower(strings.TrimSpace(filesystem))
+	if cleaned == "" {
+		return fmt.Errorf("no filesystem detected; supported filesystems for USB backups: %s", config.SupportedBackupFilesystemsLabel())
+	}
+	if !config.IsSupportedBackupFilesystem(cleaned) {
+		return fmt.Errorf("filesystem %q is not supported for USB backups; supported filesystems: %s", strings.TrimSpace(filesystem), config.SupportedBackupFilesystemsLabel())
+	}
+	return nil
+}
+
+// checkMountWritable rejects read-only mounts before the backup creates any
+// directories or files. The write probe in checkWritableDir remains the final
+// guard for permission or driver-level write failures.
+func checkMountWritable(mountPoint, filesystem string) error {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(mountPoint, &stat); err != nil {
+		return fmt.Errorf("cannot inspect backup filesystem at %s: %w", mountPoint, err)
+	}
+	if stat.Flags&statfsReadOnlyFlag != 0 {
+		return readOnlyFilesystemError(mountPoint, filesystem)
+	}
+	return nil
+}
+
+func readOnlyFilesystemError(mountPoint, filesystem string) error {
+	label := strings.TrimSpace(filesystem)
+	if label == "" {
+		label = "unknown"
+	}
+	return fmt.Errorf(
+		"backup target %s (filesystem %s) is mounted read-only; refusing to write a partial backup. Remount it read-write or use a writable filesystem such as exFAT or NTFS",
+		mountPoint, label,
+	)
 }
 
 // pathWithin reports whether target is strictly inside base.

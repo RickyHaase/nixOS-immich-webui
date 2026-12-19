@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/RickyHaase/nixOS-immich-webui/internal/config"
 	"github.com/RickyHaase/nixOS-immich-webui/internal/services"
 	"github.com/RickyHaase/nixOS-immich-webui/internal/system"
 )
@@ -40,7 +41,12 @@ func (h *BackupHandler) HandleGetDisks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := tmpl.Execute(w, nil); err != nil {
+		data := struct {
+			SupportedFilesystems string
+		}{
+			SupportedFilesystems: config.SupportedBackupFilesystemsLabel(),
+		}
+		if err := tmpl.Execute(w, data); err != nil {
 			slog.Error("| Error executing no disks template |", "err", err)
 			http.Error(w, "Failed to render disk list", http.StatusInternalServerError)
 			return
@@ -103,7 +109,7 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 
 	if !matchFound {
 		slog.Error("| Invalid disk selection |", "selectedDisk", selectedDisk)
-		http.Error(w, "Disk is not available for backups. Please refresh page and try again.", http.StatusBadRequest)
+		http.Error(w, "Disk is not available for backups. Select a USB partition with a supported writable filesystem (exFAT recommended) and refresh the list.", http.StatusBadRequest)
 		return
 	}
 

@@ -4,7 +4,7 @@
 </select>
 <button id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
 <button id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>
-<br><small>Select backup disk from list. In order for a disk to be eligible, it must be connected via USB and have a partition formatted exFAT.</small>
+<br><small>Select a USB backup disk. Eligible disks are USB partitions with a supported filesystem (exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, APFS) that mounts read-write; read-only mounts are rejected before any files are written.</small>
 
 <!-- Backup result message (shows "Backup Started!" when backup begins) -->
 <div id="backup-result"></div>

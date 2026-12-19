@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // ConfigVariables represents the JSON configuration structure that matches nixconfig.json
 // Contains only the fields that were originally in the Go template for NixOS configuration
 type ConfigVariables struct {
@@ -25,11 +27,11 @@ type ConfigVariables struct {
 // NixConfig contains all NixOS config settings for template compatibility
 // Used only for HTML template rendering where the old structure is expected
 type NixConfig struct {
-	TimeZone     string
-	AutoUpgrade  bool   // also applies to allowReboot
-	UpgradeTime  string // start of 1-hour window, interruption should be minimal during that window
-	UpgradeLower string // value derived from UpgradeTime+30min
-	UpgradeUpper string // value derived from UpgradeTime+60min
+	TimeZone             string
+	AutoUpgrade          bool   // also applies to allowReboot
+	UpgradeTime          string // start of 1-hour window, interruption should be minimal during that window
+	UpgradeLower         string // value derived from UpgradeTime+30min
+	UpgradeUpper         string // value derived from UpgradeTime+60min
 	Tailscale            bool
 	TSAuthkey            string
 	TSAuthkeySet         bool
@@ -52,11 +54,11 @@ type NixConfig struct {
 // ToNixConfig converts ConfigVariables to NixConfig structure for template compatibility
 func (cv *ConfigVariables) ToNixConfig() *NixConfig {
 	nixConfig := &NixConfig{
-		TimeZone:     cv.System.TimeZone,
-		AutoUpgrade:  cv.System.AutoUpgrade,
-		UpgradeTime:  cv.System.UpgradeTime,
-		UpgradeLower: cv.System.UpgradeLower,
-		UpgradeUpper: cv.System.UpgradeUpper,
+		TimeZone:            cv.System.TimeZone,
+		AutoUpgrade:         cv.System.AutoUpgrade,
+		UpgradeTime:         cv.System.UpgradeTime,
+		UpgradeLower:        cv.System.UpgradeLower,
+		UpgradeUpper:        cv.System.UpgradeUpper,
 		Tailscale:           cv.RemoteAccess.Tailscale.Enable,
 		TSAuthkey:           cv.RemoteAccess.Tailscale.AuthKey,
 		TSAuthkeySet:        cv.RemoteAccess.Tailscale.AuthKey != "",
@@ -207,6 +209,37 @@ type EligibleDisk struct {
 	PartitionSize  string
 	Model          string
 	Identifier     string
+	Filesystem     string
+}
+
+// supportedBackupFilesystems is the explicit allowlist for USB backup
+// partitions. Discovery only knows the on-disk filesystem type from lsblk;
+// backup preflight still requires the partition to mount read-write before any
+// files are written. vfat/FAT32 is intentionally excluded because its 4 GiB
+// per-file limit can fail mid-backup for video libraries.
+var supportedBackupFilesystems = map[string]struct{}{
+	"exfat":   {},
+	"ntfs":    {},
+	"ext2":    {},
+	"ext3":    {},
+	"ext4":    {},
+	"xfs":     {},
+	"btrfs":   {},
+	"hfsplus": {},
+	"apfs":    {},
+}
+
+const supportedBackupFilesystemsLabel = "exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, APFS"
+
+// IsSupportedBackupFilesystem reports whether fstype is in the USB backup allowlist.
+func IsSupportedBackupFilesystem(fstype string) bool {
+	_, ok := supportedBackupFilesystems[strings.ToLower(strings.TrimSpace(fstype))]
+	return ok
+}
+
+// SupportedBackupFilesystemsLabel returns the user-facing list of allowed filesystem types.
+func SupportedBackupFilesystemsLabel() string {
+	return supportedBackupFilesystemsLabel
 }
 
 // ValidMLModels defines the allowed machine learning models for Immich
