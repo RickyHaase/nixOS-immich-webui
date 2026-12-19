@@ -22,7 +22,7 @@ Audience: contributors who will modify backup logic, handlers that surface backu
 
 - `BackupState`
   - `InProgress` (bool) — whether a backup is active
-  - `Status` (string) — one of `idle`, `mounting`, `configs`, `library`, `unmounting`, `complete`, `error`
+  - `Status` (string) — one of `idle`, `preflight`, `mounting`, `configs`, `library`, `unmounting`, `complete`, `error`
   - `CurrentStep` (string) — human text describing current action
   - `ProgressPercent` (int) — 0..100 overall progress
   - `TotalFiles` (int64) — expected total file count (from rsync)
@@ -50,20 +50,23 @@ The canonical types are defined in `internal/services/backup.go` and persisted t
 ## High-level Backup Workflow
 
 1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService` to start an asynchronous job. If a backup is already running, the handler returns an error message.
-2. `BackupService` launches a goroutine and sets `BackupState` to `mounting`.
-3. The service mounts the disk (ideally via `udisksctl` or a wrapper); only exFAT partitions are eligible. On failure, set error state and record history entry.
-4. Create a destination directory `immich-server-backup/YYYY-MM-DD_HHMMSS/`. Inside create `config/` and `library/`.
+2. `BackupService` launches a goroutine, sets `BackupState` to `preflight`, and validates host sources: library directory, required config files, and the newest DB dump in `/tank/immich/backups` (selected deterministically in Go).
+3. The service resolves the disk mount point via `lsblk`, mounts the disk with `udisksctl` only if needed, and remembers whether this run mounted it.
+4. Validate the mount point, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + 256 MiB margin vs. available bytes). Any failure sets error state and records history once, cleaning up anything this run started.
 5. Config backup phase:
-   - Gather essential files: `nixconfig.json`, `immich-config.json`, DB dump (`pg_dump` or compressed export).
-   - Zip these into `config/config-<timestamp>.zip` with an `essential/` and `supplemental/` layout.
+   - Stage in an `os.MkdirTemp` directory (cleaned up on every path).
+   - Gather essential files: `nixconfig.json`, `immich-config.json`, and the preflight-selected DB dump.
+   - Add supplemental `.nix` files, `docker-compose.yml`, `.env`, and `readme.txt`.
+   - Write `config/config-YYYYMMDD-HHMMSS.zip` to a temp file in the target directory and rename it into place.
    - Mark progress 0–10% for this phase.
 6. Library backup phase:
-   - Use `rsync -a --info=progress2 --delete` to copy `/tank/immich/library` to destination `library/`.
+   - Use `rsync -a --info=progress2 --delete` to mirror `/tank/immich/library/` into `<BackupRoot>/library/`.
    - If `VerifyChecksum` is true, include `--checksum` (slower).
    - Map rsync progress to global progress range 10–95%.
-   - Parse `--info=progress2` output in real time to extract bytes/percent and `to-chk` counts.
-7. Unmount disk safely.
-8. Update `backup-history.json` and set `Status = complete` or `error`. Allow the UI to poll final status and briefly show a success message.
+   - Parse `--info=progress2` output in real time to extract percent and `to-chk` counts; malformed progress lines are ignored.
+   - Capture stderr and include a tail in the returned error and history if rsync fails.
+7. Unmount the disk only if this run mounted it; pre-mounted disks stay mounted. On failure, best-effort unmount runs only for disks mounted by this run.
+8. Update `backup-history.json` atomically and set `Status = complete` or `error`. Allow the UI to poll final status and briefly show a success message.
 
 ---
 
@@ -122,8 +125,8 @@ Failure modes:
 - Format: JSON array of `BackupHistoryEntry` objects (pretty-printed).
 - Retention: automatically prune to the last 100 entries on save.
 - Writes must be atomic:
-  - Write to `.tmp`, fsync, then `os.Rename` to final file.
-- Reads are tolerant: if file missing, return empty history.
+  - Write to a temp file in the same directory, fsync, then `os.Rename` to final file.
+- Reads are tolerant: if the file is missing, return empty history. If it is corrupt JSON, rename it to `<file>.corrupt-<timestamp>` for evidence, log a warning, and start fresh; I/O errors still fail loudly.
 
 ---
 
