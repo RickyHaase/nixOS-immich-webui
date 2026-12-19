@@ -25,7 +25,7 @@ const maxBackupHistoryEntries = 100
 // BackupState tracks the current state of a backup operation
 type BackupState struct {
 	InProgress      bool      `json:"inProgress"`
-	Status          string    `json:"status"` // "idle", "preflight", "mounting", "configs", "library", "unmounting", "complete", "error"
+	Status          string    `json:"status"` // "idle", "preflight", "mounting", "configs", "library", "parity", "unmounting", "complete", "error"
 	CurrentStep     string    `json:"currentStep"`
 	ProgressPercent int       `json:"progressPercent"`
 	TotalFiles      int64     `json:"totalFiles"`
@@ -34,6 +34,9 @@ type BackupState struct {
 	StartTime       time.Time `json:"startTime"`
 	ErrorMessage    string    `json:"errorMessage"`
 	VerifyChecksum  bool      `json:"verifyChecksum"`
+	ParityRequested bool      `json:"parityRequested"`
+	ParityStatus    string    `json:"parityStatus"` // "not_requested", "not_run", "success", "failed"
+	ParityError     string    `json:"parityError"`
 }
 
 // BackupHistoryEntry represents a single backup operation record
@@ -47,6 +50,9 @@ type BackupHistoryEntry struct {
 	BackupType       string    `json:"backupType"` // "usb" (future: "internal", "safety")
 	ErrorMessage     string    `json:"errorMessage"`
 	VerifiedChecksum bool      `json:"verifiedChecksum"`
+	ParityRequested  bool      `json:"parityRequested"`
+	ParityStatus     string    `json:"parityStatus"` // "not_requested", "not_run", "success", "failed"
+	ParityError      string    `json:"parityError,omitempty"`
 }
 
 // BackupHistory maintains a log of backup operations
@@ -105,9 +111,23 @@ func (s *BackupService) resetState() {
 	}
 }
 
+// setParityResult records the completion state of the optional parity step (thread-safe)
+func (s *BackupService) setParityResult(status, errorMsg string) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	s.state.ParityStatus = status
+	s.state.ParityError = errorMsg
+}
+
 // BackupToUSB performs a complete backup to the specified USB disk
-func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, error) {
-	slog.Debug("backupToUSB() - Start", "disk", disk, "verify", verifyChecksum)
+func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includeParity bool) (string, error) {
+	slog.Debug("backupToUSB() - Start", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
+
+	parityStatus := parityStatusNotRequested
+	if includeParity {
+		parityStatus = parityStatusNotRun
+	}
+	parityError := ""
 
 	// Initialize backup state
 	s.stateMu.Lock()
@@ -118,6 +138,8 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 		ProgressPercent: 0,
 		StartTime:       time.Now(),
 		VerifyChecksum:  verifyChecksum,
+		ParityRequested: includeParity,
+		ParityStatus:    parityStatus,
 	}
 	s.stateMu.Unlock()
 
@@ -140,6 +162,9 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 			BackupType:       "usb",
 			ErrorMessage:     message,
 			VerifiedChecksum: verifyChecksum,
+			ParityRequested:  includeParity,
+			ParityStatus:     parityStatus,
+			ParityError:      parityError,
 		}); historyErr != nil {
 			slog.Error("Failed to record failed backup in history", "err", historyErr)
 		}
@@ -164,6 +189,11 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 	dbDumpPath, err := preflightSources(paths)
 	if err != nil {
 		return handleError(err, "Preflight check")
+	}
+	if includeParity {
+		if err := checkParityTool(); err != nil {
+			return handleError(err, "Preflight check")
+		}
 	}
 
 	// ============== Mount Disk ==============
@@ -203,15 +233,16 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 	if err := checkWritableDir(layout.root); err != nil {
 		return handleError(err, "Preflight check")
 	}
-	required, available, err := estimateBackupSpace(paths.libraryDir, dbDumpPath, layout.root)
+	required, available, err := estimateBackupSpace(paths.libraryDir, dbDumpPath, layout.root, includeParity)
 	if err != nil {
 		return handleError(err, "Preflight check")
 	}
-	slog.Info("Backup preflight passed", "requiredBytes", required, "availableBytes", available)
+	slog.Info("Backup preflight passed", "requiredBytes", required, "availableBytes", available, "parity", includeParity)
 
 	// =============== Config Backups (0-10%) ===================
 	s.setState("configs", 5, "Backing up configuration files and database")
-	if err := s.backupConfigs(layout, paths, dbDumpPath); err != nil {
+	configZipPath, err := s.backupConfigs(layout, paths, dbDumpPath)
+	if err != nil {
 		return handleError(err, "Config backup")
 	}
 
@@ -227,9 +258,29 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 
 	filesBackedUp := s.GetState().ProcessedFiles
 
+	// ============== Optional Parity (after copy/verify, before unmount) ==============
+	if includeParity {
+		s.setState("parity", 95, fmt.Sprintf("Generating %d%% parity data for config/database archive", parityRedundancyPercent))
+		if err := generateParity(layout, configZipPath); err != nil {
+			// The primary backup is intact; report success with a parity warning.
+			parityStatus = parityStatusFailed
+			parityError = err.Error()
+			s.setParityResult(parityStatus, parityError)
+			slog.Warn("Parity generation failed; backup files are intact", "disk", disk, "err", err)
+		} else {
+			parityStatus = parityStatusSuccess
+			parityError = ""
+			s.setParityResult(parityStatus, "")
+		}
+	}
+
 	// ================= Backups done - unmount only if we mounted =============
 	if mountedByUs {
-		s.setState("unmounting", 95, "Unmounting backup disk")
+		unmountProgress := 95
+		if includeParity {
+			unmountProgress = 98
+		}
+		s.setState("unmounting", unmountProgress, "Unmounting backup disk")
 		unmountAttempted = true
 		if err := s.unmountDisk(disk); err != nil {
 			return handleError(err, "Disk unmount")
@@ -238,7 +289,11 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 
 	// ============== Complete ==============
 	duration := int(time.Since(startTime).Seconds())
-	s.setState("complete", 100, "Backup completed successfully")
+	completeStep := "Backup completed successfully"
+	if parityStatus == parityStatusFailed {
+		completeStep = "Backup completed (parity generation failed; backup files intact)"
+	}
+	s.setState("complete", 100, completeStep)
 
 	// Add successful entry to history
 	if err := AddBackupEntry(BackupHistoryEntry{
@@ -249,6 +304,9 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 		DiskUsed:         disk,
 		BackupType:       "usb",
 		VerifiedChecksum: verifyChecksum,
+		ParityRequested:  includeParity,
+		ParityStatus:     parityStatus,
+		ParityError:      parityError,
 	}); err != nil {
 		slog.Error("Failed to record successful backup in history", "err", err)
 	}
@@ -261,11 +319,11 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool) (string, e
 	return "backup complete", nil
 }
 
-// backupConfigs backs up configuration files and database dumps
-func (s *BackupService) backupConfigs(layout backupLayout, paths backupPaths, dbDumpPath string) error {
+// backupConfigs backs up configuration files and database dumps and returns the zip path.
+func (s *BackupService) backupConfigs(layout backupLayout, paths backupPaths, dbDumpPath string) (string, error) {
 	tempDir, err := os.MkdirTemp("", configTempPrefix)
 	if err != nil {
-		return fmt.Errorf("create config staging directory: %w", err)
+		return "", fmt.Errorf("create config staging directory: %w", err)
 	}
 	defer func() {
 		if err := os.RemoveAll(tempDir); err != nil {
@@ -281,20 +339,20 @@ func (s *BackupService) backupConfigs(layout backupLayout, paths backupPaths, db
 
 	for _, dir := range []string{essentialDir, supplementalDir, nixFilesDir} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
-			return fmt.Errorf("create staging directory %s: %w", dir, err)
+			return "", fmt.Errorf("create staging directory %s: %w", dir, err)
 		}
 	}
 
 	// ============= ESSENTIAL FILES (minimum for restore) =============
 	slog.Debug("Backing up essential files")
 	if err := config.CopyFile(paths.nixConfig, filepath.Join(essentialDir, "nixconfig.json")); err != nil {
-		return fmt.Errorf("copy nixconfig.json: %w", err)
+		return "", fmt.Errorf("copy nixconfig.json: %w", err)
 	}
 	if err := config.CopyFile(dbDumpPath, filepath.Join(essentialDir, filepath.Base(dbDumpPath))); err != nil {
-		return fmt.Errorf("copy database dump %s: %w", dbDumpPath, err)
+		return "", fmt.Errorf("copy database dump %s: %w", dbDumpPath, err)
 	}
 	if err := config.CopyFile(paths.immichConfig, filepath.Join(essentialDir, "immich-config.json")); err != nil {
-		return fmt.Errorf("copy immich-config.json: %w", err)
+		return "", fmt.Errorf("copy immich-config.json: %w", err)
 	}
 
 	// ============= SUPPLEMENTAL FILES (makes restore easier - no rebuild needed) =============
@@ -304,7 +362,7 @@ func (s *BackupService) backupConfigs(layout backupLayout, paths backupPaths, db
 	// nixconfig.json is sufficient, so missing or unreadable .nix files are not fatal.
 	nixFiles, err := filepath.Glob(filepath.Join(paths.nixDir, "*.nix"))
 	if err != nil {
-		return fmt.Errorf("list nix files in %s: %w", paths.nixDir, err)
+		return "", fmt.Errorf("list nix files in %s: %w", paths.nixDir, err)
 	}
 	if len(nixFiles) == 0 {
 		slog.Warn("No .nix files found for supplemental backup", "dir", paths.nixDir)
@@ -317,10 +375,10 @@ func (s *BackupService) backupConfigs(layout backupLayout, paths backupPaths, db
 	}
 
 	if err := config.CopyFile(paths.composeFile, filepath.Join(supplementalDir, "docker-compose.yml")); err != nil {
-		return fmt.Errorf("copy docker-compose.yml: %w", err)
+		return "", fmt.Errorf("copy docker-compose.yml: %w", err)
 	}
 	if err := config.CopyFile(paths.envFile, filepath.Join(supplementalDir, ".env")); err != nil {
-		return fmt.Errorf("copy .env: %w", err)
+		return "", fmt.Errorf("copy .env: %w", err)
 	}
 
 	// ============= README =============
@@ -344,27 +402,44 @@ RESTORE PRIORITY:
   1. ESSENTIAL files are the minimum needed to restore your server
   2. SUPPLEMENTAL files make restoration faster (no need to rebuild)
 
+PARITY RECOVERY (OPTIONAL):
+  If parity data was requested for the backup, .par2 files are stored next
+  to this config zip in the config/ folder (for example:
+  config-YYYYMMDD-HHMMSS.zip.par2 plus matching .vol*.par2 files). Keep all
+  .par2 files together with the zip and open the .par2 index file with a
+  PAR2 client to verify/repair the archive before restoring.
+
+  PAR2 repair tools:
+    - macOS: ModernPAR - https://github.com/smandable/ModernPAR
+    - Windows: MultiPar - https://github.com/Yutaka-Sawada/MultiPar
+               QuickPar - http://quickpar.org.uk/
+    - Linux: par2cmdline - https://github.com/Parchive/par2cmdline
+
+  Parity in this version protects the config/database archive only; files
+  in library/ are not covered by parity data.
+
 For detailed restore instructions, visit:
 https://github.com/RickyHaase/nixOS-immich-webui/blob/main/docs/admin/restore-from-backups.md
 
 Generated: ` + time.Now().Format("2006-01-02 15:04:05")
 
 	if err := os.WriteFile(filepath.Join(tempDir, "readme.txt"), []byte(readmeContent), 0644); err != nil {
-		return fmt.Errorf("write readme file: %w", err)
+		return "", fmt.Errorf("write readme file: %w", err)
 	}
 
 	// ============= ZIP AND SAVE =============
 	slog.Debug("Creating backup directory on USB disk", "configBackupDir", layout.configDir)
 	if err := os.MkdirAll(layout.configDir, 0755); err != nil {
-		return fmt.Errorf("create config backup directory %s: %w", layout.configDir, err)
+		return "", fmt.Errorf("create config backup directory %s: %w", layout.configDir, err)
 	}
 
 	zipName := fmt.Sprintf("config-%s.zip", time.Now().Format(configZipLayout))
 	if err := writeZipAtomically(tempDir, layout.configDir, zipName); err != nil {
-		return err
+		return "", err
 	}
-	slog.Info("Config backup completed successfully", "file", filepath.Join(layout.configDir, zipName))
-	return nil
+	zipPath := filepath.Join(layout.configDir, zipName)
+	slog.Info("Config backup completed successfully", "file", zipPath)
+	return zipPath, nil
 }
 
 // writeZipAtomically writes a zip in the target directory and renames it into place

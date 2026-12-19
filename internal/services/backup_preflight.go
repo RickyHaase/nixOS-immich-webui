@@ -213,7 +213,9 @@ func findLatestDBDump(backupsDir string) (string, error) {
 }
 
 // estimateBackupSpace compares the expected backup size against free bytes on targetPath.
-func estimateBackupSpace(srcLibrary, dbDumpPath, targetPath string) (required, available int64, err error) {
+// When includeParity is true, it reserves roughly 10% of the database dump size
+// for parity files protecting the config/database archive.
+func estimateBackupSpace(srcLibrary, dbDumpPath, targetPath string, includeParity bool) (required, available int64, err error) {
 	libraryBytes, err := directorySize(srcLibrary)
 	if err != nil {
 		return 0, 0, err
@@ -227,20 +229,27 @@ func estimateBackupSpace(srcLibrary, dbDumpPath, targetPath string) (required, a
 		return 0, 0, fmt.Errorf("database dump is not a regular file: %s", dbDumpPath)
 	}
 
-	required = libraryBytes + dumpInfo.Size() + backupSpaceMarginBytes
+	var parityReserve int64
+	if includeParity {
+		parityReserve = (dumpInfo.Size()*parityRedundancyPercent + 99) / 100
+	}
+	required = libraryBytes + dumpInfo.Size() + parityReserve + backupSpaceMarginBytes
 	available, err = availableBytes(targetPath)
 	if err != nil {
 		return 0, 0, err
 	}
 
 	if available < required {
+		details := fmt.Sprintf("%s library + %s database dump", formatBytes(libraryBytes), formatBytes(dumpInfo.Size()))
+		if parityReserve > 0 {
+			details += fmt.Sprintf(" + %s parity reserve", formatBytes(parityReserve))
+		}
+		details += fmt.Sprintf(" + %s margin", formatBytes(backupSpaceMarginBytes))
 		return required, available, fmt.Errorf(
-			"insufficient free space on backup target %s: required %s (%s library + %s database dump + %s margin), available %s",
+			"insufficient free space on backup target %s: required %s (%s), available %s",
 			targetPath,
 			formatBytes(required),
-			formatBytes(libraryBytes),
-			formatBytes(dumpInfo.Size()),
-			formatBytes(backupSpaceMarginBytes),
+			details,
 			formatBytes(available),
 		)
 	}
