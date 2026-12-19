@@ -18,7 +18,13 @@ This document describes the design constraints, current implementation, and futu
 - The backup writes only under `<mountpoint>/immich-server-backup/`:
   - `library/` is a flat rsync mirror of `/tank/immich/library` (`--delete` is confined to this folder).
   - `config/config-YYYYMMDD-HHMMSS.zip` contains the essential config files, the latest existing Immich DB dump from `/tank/immich/backups`, supplemental compose/env/nix files, and a restore readme.
-- Before mounting or copying, preflight checks verify the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump + 256 MiB margin). Failures stop before writes and are reported in the UI and history with the failing phase.
+- Optional parity data (default off): checking "Include parity data (10% par2) for config/database archive" generates a PAR2 recovery set for the newly created `config/config-YYYYMMDD-HHMMSS.zip` only.
+  - Parity scope for v1 is intentionally the config/database archive, not `library/`; library files are not covered. This keeps CPU, I/O, and storage cost small and bounds protection to the point-in-time restore chain.
+  - Redundancy is fixed at 10%. Parity runs after the rsync library copy succeeds (including `--checksum` verification when enabled) and before the disk is unmounted. Output stays inside the backup root, next to the archive: `config/config-YYYYMMDD-HHMMSS.zip.par2` plus `.vol*.par2` recovery volume(s).
+  - Preflight verifies `par2` (par2cmdline) is available when parity is requested and reserves roughly 10% of the DB dump size for parity output.
+  - Failure policy: if copy/verify succeeds but parity generation fails, the backup is recorded as `success` with `parityStatus: "failed"` and `parityError`; UI shows "success with parity warning" because the primary backup files are intact. If the backup fails before the parity step, requested parity is recorded as `not_run`.
+  - Recovery tool links: macOS ModernPAR (https://github.com/smandable/ModernPAR), Windows MultiPar (https://github.com/Yutaka-Sawada/MultiPar) or legacy QuickPar (http://quickpar.org.uk/), Linux par2cmdline (https://github.com/Parchive/par2cmdline). The same links are included in the config zip readme and restore doc.
+- Before mounting or copying, preflight checks verify the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump + optional parity reserve + 256 MiB margin). Failures stop before writes and are reported in the UI and history with the failing phase.
 - The disk is mounted only if needed and unmounted only when the backup mounted it; a disk that was already mounted is left mounted.
 - Config staging uses an OS temp directory cleaned up on every exit path, and the zip is written to a temp file then renamed into place.
 - Backup history is stored in a JSON file with atomic writes, capped at 100 entries; corrupt history files are preserved as `.corrupt-<timestamp>` and a fresh file is started.
@@ -42,6 +48,7 @@ This document describes the design constraints, current implementation, and futu
   - Copies the latest DB dump from `/tank/immich/backups` into the config zip (future improvement is to generate a new one at the time of backup request).
   - Copies all required config files and zips them with the DB dump into `config/config-YYYYMMDD-HHMMSS.zip` under `/usbdisk/immich-server-backup/`.
   - Performs an rsync of the Immich library folder into `/usbdisk/immich-server-backup/library`.
+  - If parity was requested, generates 10% PAR2 files for the config/database zip after rsync/verification succeeds.
 5. When done, records history and unmounts the disk if the backup mounted it.
 
 ## MISC notes during dev
