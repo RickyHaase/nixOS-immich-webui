@@ -4,18 +4,25 @@ This document describes the design constraints, current implementation, and futu
 
 ## Design Constraints
 
-1. **No Disk Formatting**: We will NOT format any disks. No data will ever be destroyed or overwritten except for that data which is in `[external drive]/immich-server-backups`.
+1. **No Disk Formatting**: We will NOT format any disks. No data will ever be destroyed or overwritten except for that data which is in `[external drive]/immich-server-backup`.
 
 2. **exFAT Only**: We will ONLY support exFAT formatted disks. This ensures that user data backed up to that disk will be accessible by them no matter what system they are connected to.
    - This results in a tricky situation with the above requirement, but users will have to pre-format their disks as exFAT before backups will work. Instructions for this process will be included in documentation.
    - NTFS and APFS will not mount, maybe ext4 or ZFS could work since the drivers are there but they will not be tested.
    - I would like to eventually also have a ZFS-based backup solution but anyone who wants that can use the admin.nix file to configure syncoid.
 
-3. **Shared Usage**: Users are welcome to use the backup HDD for other things so long as `/immich-server-backups` is expected to be overwritten during system backups.
+3. **Shared Usage**: Users are welcome to use the backup HDD for other things so long as `/immich-server-backup` is expected to be overwritten during system backups.
 
 ## Current State of Backups
-- The webUI will display all exFAT partitions that are connected via USB as "eligible disks." It does not check for size, available space, or anything additional to know if a backup will work. Backups can be done alongside other data, the only data that will be overwritten is if there's existing data in /partitionRoot/immich-server-backup/library or immich-server-backup/config/config-yyyy-mm-dd.zip.
-- There is no progress checking, progress state, previous backup logs, backup verification, scheduling, or anything else that makes a decent backup system/UX. All that is currently developed is the simple rsync of the library folder and the copying and zipping of all other important config/data files.
+- The webUI displays all exFAT partitions that are connected via USB as "eligible disks."
+- The backup writes only under `<mountpoint>/immich-server-backup/`:
+  - `library/` is a flat rsync mirror of `/tank/immich/library` (`--delete` is confined to this folder).
+  - `config/config-YYYYMMDD-HHMMSS.zip` contains the essential config files, the latest existing Immich DB dump from `/tank/immich/backups`, supplemental compose/env/nix files, and a restore readme.
+- Before mounting or copying, preflight checks verify the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump + 256 MiB margin). Failures stop before writes and are reported in the UI and history with the failing phase.
+- The disk is mounted only if needed and unmounted only when the backup mounted it; a disk that was already mounted is left mounted.
+- Config staging uses an OS temp directory cleaned up on every exit path, and the zip is written to a temp file then renamed into place.
+- Backup history is stored in a JSON file with atomic writes, capped at 100 entries; corrupt history files are preserved as `.corrupt-<timestamp>` and a fresh file is started.
+- There is still no restore UI, scheduling, backup verification beyond rsync checksum progress, or historical log page.
 
 ## Backup UX
 
@@ -31,10 +38,11 @@ This document describes the design constraints, current implementation, and futu
 3. A process is spawned to start the new backup.
   - The program needs to keep track that 1) there is a backup in progress and 2) the progress of the backup to report back to the UI when it checks in.
 4. The backup process does the following:
-  - Grabs the latest DB dump from Immich and moves it to /usbdisk/immich-server-backups/database (future improvement is to generate a new one at the time of backup request).
-  - Creates copies of all config files and zips them together into a file called config-yyyy-mm-dd.zip stored at /usbdisk/immich-server-backups/config.
-  - Performs an rsync of the Immich Library folder to /usbdisk/immich-server-backups/library.
-5. When done, sends an email or notification to the webUI and unmounts the disk.
+  - Runs preflight validation (sources, latest DB dump, target writability, free space).
+  - Copies the latest DB dump from `/tank/immich/backups` into the config zip (future improvement is to generate a new one at the time of backup request).
+  - Copies all required config files and zips them with the DB dump into `config/config-YYYYMMDD-HHMMSS.zip` under `/usbdisk/immich-server-backup/`.
+  - Performs an rsync of the Immich library folder into `/usbdisk/immich-server-backup/library`.
+5. When done, records history and unmounts the disk if the backup mounted it.
 
 ## MISC notes during dev
 
@@ -113,19 +121,19 @@ echo "For restore instructions, go to https://github.com/rickyhaase/nixos-immich
 ```
 zip and add to usb disk
 ```
-mkdir /run/media/root/Backup\ Disk/immich-server-backups/config
-zip -r "/run/media/root/Backup Disk/immich-server-backups/config/config-$(date +\%Y-\%m-\%d).zip" ~/tempconfig
+mkdir /run/media/root/Backup\ Disk/immich-server-backup/config
+zip -r "/run/media/root/Backup Disk/immich-server-backup/config/config-$(date +\%Y\%m\%d-\%H\%M\%S).zip" ~/tempconfig
 ```
 remove temp files
 ```
 rm -rf ~/tempconfig/*
 ```
 
-NOTE: this method only permits one backup per day to be saved - the zip file just gets overwritten by whatever the latest backup was… is this desired??
+NOTE: the implemented backup names zips with a timestamp (`config-YYYYMMDD-HHMMSS.zip`) so repeated runs do not overwrite an earlier archive.
 
 #### library backup
 ```
-rsync -a --info=progress2 --delete /tank/immich/library /run/media/root/Backup\ Disk/immich-server-backups/
+rsync -a --info=progress2 --delete /tank/immich/library/ /run/media/root/Backup\ Disk/immich-server-backup/library/
 ```
 NOTE: need to figure out how to pass progress to webUI
 
