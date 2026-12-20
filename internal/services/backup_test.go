@@ -260,11 +260,13 @@ func TestEstimateBackupSpace(t *testing.T) {
 	writeTestFile(t, dumpPath, strings.Repeat("d", 50))
 	target := t.TempDir()
 
-	required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, false)
+	required, available, err := estimateBackupSpace(paths, dumpPath, target, false)
 	if err != nil {
 		t.Fatalf("estimateBackupSpace returned error: %v", err)
 	}
-	wantRequired := int64(100+200+50) + backupSpaceMarginBytes
+	libraryBytes := int64(100 + 200)
+	payloadBytes := int64(50 + len("{}")*2 + len("services: {}") + len("KEY=value") + len("{ }")*2)
+	wantRequired := libraryBytes + payloadBytes + backupSpaceMarginBytes
 	if required != wantRequired {
 		t.Fatalf("required = %d, want %d", required, wantRequired)
 	}
@@ -272,11 +274,11 @@ func TestEstimateBackupSpace(t *testing.T) {
 		t.Fatalf("available = %d, want positive", available)
 	}
 
-	parityRequired, _, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, true)
+	parityRequired, _, err := estimateBackupSpace(paths, dumpPath, target, true)
 	if err != nil {
 		t.Fatalf("estimateBackupSpace with parity returned error: %v", err)
 	}
-	wantParityRequired := wantRequired + 5 // 10% of the 50-byte dump, rounded up
+	wantParityRequired := wantRequired + ((libraryBytes+payloadBytes)*parityRedundancyPercent+99)/100
 	if parityRequired != wantParityRequired {
 		t.Fatalf("parity required = %d, want %d", parityRequired, wantParityRequired)
 	}
@@ -303,7 +305,7 @@ func TestEstimateBackupSpace(t *testing.T) {
 		}
 		defer os.Remove(hugePath)
 
-		required, available, err := estimateBackupSpace(paths.libraryDir, dumpPath, target, false)
+		required, available, err := estimateBackupSpace(paths, dumpPath, target, false)
 		if err == nil {
 			t.Fatal("expected insufficient space error")
 		}
@@ -316,7 +318,7 @@ func TestEstimateBackupSpace(t *testing.T) {
 	})
 
 	t.Run("missing target", func(t *testing.T) {
-		_, _, err := estimateBackupSpace(paths.libraryDir, dumpPath, filepath.Join(t.TempDir(), "missing"), false)
+		_, _, err := estimateBackupSpace(paths, dumpPath, filepath.Join(t.TempDir(), "missing"), false)
 		if err == nil {
 			t.Fatal("expected error for missing target")
 		}
@@ -504,9 +506,12 @@ func TestBackupConfigs(t *testing.T) {
 		"https://github.com/Yutaka-Sawada/MultiPar",
 		"http://quickpar.org.uk/",
 		"https://github.com/Parchive/par2cmdline",
+		"5% parity",
+		"library/",
+		"backup-parity.txt",
 	} {
 		if !strings.Contains(readme, link) {
-			t.Errorf("readme.txt missing parity tool link %q", link)
+			t.Errorf("readme.txt missing parity guidance %q", link)
 		}
 	}
 }
@@ -545,6 +550,50 @@ func TestBackupLibraryMirrorsAndDeletes(t *testing.T) {
 	outside.libraryDir = filepath.Join(layout.mountPoint, "outside")
 	if err := service.backupLibrary(outside, paths, false); err == nil || !strings.Contains(err.Error(), "outside backup root") {
 		t.Fatalf("expected outside-root error, got %v", err)
+	}
+}
+
+func TestBackupLibraryChecksumFlag(t *testing.T) {
+	for _, verify := range []bool{false, true} {
+		name := "without checksum"
+		if verify {
+			name = "with checksum"
+		}
+		t.Run(name, func(t *testing.T) {
+			paths, _ := makeValidBackupPaths(t)
+			writeTestFile(t, filepath.Join(paths.libraryDir, "a.jpg"), "a")
+			layout, err := resolveBackupLayout(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			binDir := t.TempDir()
+			logPath := filepath.Join(t.TempDir(), "rsync.args")
+			t.Setenv("FAKE_RSYNC_LOG", logPath)
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RSYNC_LOG\"\nexit 0\n"
+			if err := os.WriteFile(filepath.Join(binDir, "rsync"), []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			service := NewBackupService()
+			if err := service.backupLibrary(layout, paths, verify); err != nil {
+				t.Fatalf("backupLibrary returned error: %v", err)
+			}
+			data, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatalf("read fake rsync args: %v", err)
+			}
+			hasChecksum := false
+			for _, arg := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				if arg == "--checksum" {
+					hasChecksum = true
+				}
+			}
+			if hasChecksum != verify {
+				t.Fatalf("rsync args = %q, checksum present = %v, want %v", data, hasChecksum, verify)
+			}
+		})
 	}
 }
 
@@ -735,6 +784,39 @@ func TestBackupHistoryPrunesEntries(t *testing.T) {
 	}
 	if loaded.Backups[0].DiskUsed == "first" {
 		t.Fatal("oldest entry should have been pruned")
+	}
+}
+
+func TestBeginBackupForcesChecksumWhenParityRequested(t *testing.T) {
+	tests := []struct {
+		name       string
+		verify     bool
+		parity     bool
+		wantVerify bool
+	}{
+		{name: "defaults", verify: false, parity: false, wantVerify: false},
+		{name: "verify only", verify: true, parity: false, wantVerify: true},
+		{name: "parity forces checksum", verify: false, parity: true, wantVerify: true},
+		{name: "both enabled", verify: true, parity: true, wantVerify: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			service := NewBackupService()
+			run, err := service.beginBackup(tc.verify, tc.parity)
+			if err != nil {
+				t.Fatalf("beginBackup returned error: %v", err)
+			}
+			if run.verifyChecksum != tc.wantVerify {
+				t.Fatalf("run.verifyChecksum = %v, want %v", run.verifyChecksum, tc.wantVerify)
+			}
+			state := service.GetState()
+			if state.VerifyChecksum != tc.wantVerify {
+				t.Fatalf("state.VerifyChecksum = %v, want %v", state.VerifyChecksum, tc.wantVerify)
+			}
+			if state.ParityRequested != tc.parity {
+				t.Fatalf("state.ParityRequested = %v, want %v", state.ParityRequested, tc.parity)
+			}
+		})
 	}
 }
 

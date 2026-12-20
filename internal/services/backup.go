@@ -140,12 +140,20 @@ func (s *BackupService) setParityResult(status, errorMsg string) {
 }
 
 type backupRun struct {
-	startTime    time.Time
-	parityStatus string
+	startTime      time.Time
+	verifyChecksum bool
+	includeParity  bool
+	parityStatus   string
 }
 
 // beginBackup atomically claims the single backup slot and initializes state.
+// Parity protection is only meaningful after checksum verification, so
+// requesting parity always enables rsync --checksum even if Verify was off.
 func (s *BackupService) beginBackup(verifyChecksum, includeParity bool) (backupRun, error) {
+	if includeParity {
+		verifyChecksum = true
+	}
+
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	if s.state.InProgress {
@@ -167,7 +175,12 @@ func (s *BackupService) beginBackup(verifyChecksum, includeParity bool) (backupR
 		ParityRequested: includeParity,
 		ParityStatus:    parityStatus,
 	}
-	return backupRun{startTime: startTime, parityStatus: parityStatus}, nil
+	return backupRun{
+		startTime:      startTime,
+		verifyChecksum: verifyChecksum,
+		includeParity:  includeParity,
+		parityStatus:   parityStatus,
+	}, nil
 }
 
 // StartBackup atomically claims the single backup slot and runs the backup in
@@ -179,8 +192,8 @@ func (s *BackupService) StartBackup(disk string, verifyChecksum bool, includePar
 	}
 
 	go func() {
-		slog.Info("Starting backup in background", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
-		if _, err := s.runBackup(disk, verifyChecksum, includeParity, run); err != nil {
+		slog.Info("Starting backup in background", "disk", disk, "verify", run.verifyChecksum, "parity", run.includeParity)
+		if _, err := s.runBackup(disk, run); err != nil {
 			slog.Error("| Backup failed |", "err", err)
 		} else {
 			slog.Info("| Backup completed successfully |")
@@ -195,10 +208,12 @@ func (s *BackupService) BackupToUSB(disk string, verifyChecksum bool, includePar
 	if err != nil {
 		return "", err
 	}
-	return s.runBackup(disk, verifyChecksum, includeParity, run)
+	return s.runBackup(disk, run)
 }
 
-func (s *BackupService) runBackup(disk string, verifyChecksum bool, includeParity bool, run backupRun) (string, error) {
+func (s *BackupService) runBackup(disk string, run backupRun) (string, error) {
+	verifyChecksum := run.verifyChecksum
+	includeParity := run.includeParity
 	slog.Debug("backupToUSB() - Start", "disk", disk, "verify", verifyChecksum, "parity", includeParity)
 
 	startTime := run.startTime
@@ -313,11 +328,19 @@ func (s *BackupService) runBackup(disk string, verifyChecksum bool, includeParit
 	if err := checkWritableDir(layout.root); err != nil {
 		return handleError(err, "Preflight check")
 	}
-	required, available, err := estimateBackupSpace(paths.libraryDir, dbDumpPath, layout.root, includeParity)
+	required, available, err := estimateBackupSpace(paths, dbDumpPath, layout.root, includeParity)
 	if err != nil {
 		return handleError(err, "Preflight check")
 	}
 	slog.Info("Backup preflight passed", "requiredBytes", required, "availableBytes", available, "parity", includeParity)
+
+	// Any previous parity set describes the old snapshot and becomes stale as
+	// soon as this run starts writing. Remove managed parity files first so a
+	// failed or parity-disabled run cannot leave misleading recovery data;
+	// failure to remove them aborts before writes.
+	if err := clearParityArtifacts(layout.root); err != nil {
+		return handleError(err, "Parity cleanup")
+	}
 
 	// =============== Config Backups (0-10%) ===================
 	s.setState("configs", 5, "Backing up configuration files and database")
@@ -340,8 +363,15 @@ func (s *BackupService) runBackup(disk string, verifyChecksum bool, includeParit
 
 	// ============== Optional Parity (after copy/verify, before unmount) ==============
 	if includeParity {
-		s.setState("parity", 95, fmt.Sprintf("Generating %d%% parity data for config/database archive", parityRedundancyPercent))
-		if err := generateParity(layout, configZipPath); err != nil {
+		s.setState("parity", 95, parityStepMessage(1, 1))
+		progress := func(current, total int) {
+			progressPercent := 95
+			if total > 1 {
+				progressPercent += (current - 1) * 3 / total
+			}
+			s.setState("parity", progressPercent, parityStepMessage(current, total))
+		}
+		if err := generateBackupParity(layout, configZipPath, progress); err != nil {
 			// The primary backup is intact; report success with a parity warning.
 			parityStatus = parityStatusFailed
 			parityError = err.Error()
@@ -483,20 +513,27 @@ RESTORE PRIORITY:
   2. SUPPLEMENTAL files make restoration faster (no need to rebuild)
 
 PARITY RECOVERY (OPTIONAL):
-  If parity data was requested for the backup, .par2 files are stored next
-  to this config zip in the config/ folder (for example:
-  config-YYYYMMDD-HHMMSS.zip.par2 plus matching .vol*.par2 files). Keep all
-  .par2 files together with the zip and open the .par2 index file with a
-  PAR2 client to verify/repair the archive before restoring.
+  If 5% parity was requested for this backup, .par2 files are stored at
+  the backup root, next to library/ and config/:
+    - backup.par2 plus backup.vol*.par2 for a normal backup, or
+    - backup-001.par2, backup-002.par2, ... (and matching .vol*.par2 files)
+      when a very large library requires multiple parity sets. The generated
+      backup-parity.txt file in the backup root lists every exact index.
+  Parity covers every regular file in the mirrored library/ folder and this
+  config/database zip. Keep all .par2 files in the backup root and run the
+  PAR2 client from the backup root (or set its basepath there), for example:
+    cd /path/to/immich-server-backup
+    par2 verify backup.par2
+    par2 repair backup.par2
+  For numbered sets, verify/repair each backup-NNN.par2 index file. Repair
+  can require free space; copy the backup folder to writable storage first
+  if needed. Parity is an extra recovery aid, not a replacement for backups.
 
   PAR2 repair tools:
     - macOS: ModernPAR - https://github.com/smandable/ModernPAR
     - Windows: MultiPar - https://github.com/Yutaka-Sawada/MultiPar
                QuickPar - http://quickpar.org.uk/
     - Linux: par2cmdline - https://github.com/Parchive/par2cmdline
-
-  Parity in this version protects the config/database archive only; files
-  in library/ are not covered by parity data.
 
 For detailed restore instructions, visit:
 https://github.com/RickyHaase/nixOS-immich-webui/blob/main/docs/admin/restore-from-backups.md

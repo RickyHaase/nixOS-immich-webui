@@ -73,6 +73,60 @@ func TestBackupStatusCompleteParityWarningRendering(t *testing.T) {
 	}
 }
 
+func TestBackupStatusCompleteParitySuccessRendering(t *testing.T) {
+	tmpl, err := htmltemplate.ParseFS(templates.FS, "web/backup_status.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := struct {
+		State      services.BackupState
+		LastBackup *services.BackupHistoryEntry
+	}{
+		State: services.BackupState{
+			Status:          "complete",
+			ParityRequested: true,
+			ParityStatus:    "success",
+		},
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	if !strings.Contains(body, "✓ 5% PAR2 recovery files generated for the library and config/database archive.") {
+		t.Fatalf("complete parity success message missing full-snapshot scope: %s", body)
+	}
+}
+
+func TestBackupStatusHistoryParityLabelStaysGeneric(t *testing.T) {
+	tmpl, err := htmltemplate.ParseFS(templates.FS, "web/backup_status.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := struct {
+		State      services.BackupState
+		LastBackup *services.BackupHistoryEntry
+	}{
+		State: services.BackupState{Status: "idle"},
+		LastBackup: &services.BackupHistoryEntry{
+			Status:          "success",
+			ParityRequested: true,
+			ParityStatus:    "success",
+		},
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	if !strings.Contains(body, "✓ generated") {
+		t.Fatalf("history parity success label missing: %s", body)
+	}
+	if strings.Contains(body, "5%") || strings.Contains(body, "10%") {
+		t.Fatalf("history parity label must not claim a redundancy level for older entries: %s", body)
+	}
+}
+
 func TestRootPageRendersBackupFormWithoutJS(t *testing.T) {
 	tmpl, err := htmltemplate.ParseFS(templates.FS, "web/index.html", "web/oauth_form.html", "web/disk_options.html", "web/no_disks.html")
 	if err != nil {
@@ -99,6 +153,8 @@ func TestRootPageRendersBackupFormWithoutJS(t *testing.T) {
 		`<form id="backup-form" method="post" action="/backup">`,
 		`<option value="sda1">Backup (64G, exfat) on USB Disk</option>`,
 		`name="include-parity"`,
+		`Include parity data (5% PAR2) for the backed-up library and config/database archive`,
+		`Selecting parity automatically enables checksum verification`,
 		`(TEST_FS_LIST)`,
 	} {
 		if !strings.Contains(body, want) {

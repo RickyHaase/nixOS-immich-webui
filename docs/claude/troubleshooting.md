@@ -157,6 +157,19 @@ sudo nixos-rebuild switch -I nixos-config=/etc/nixos/configuration.nix
 ```
 - Validate JSON config (`nixconfig.json`) fields and ensure `builtins.fromJSON` usage is correct in modular `.nix` files.
 
+### 8) Backup parity generation or repair issues
+Symptoms: backup succeeds with a parity warning, parity phase fails, or `par2 verify`/`repair` reports problems.
+
+Checks and fixes:
+- Confirm `par2` (par2cmdline) is installed on the server when parity is requested; missing `par2` fails preflight before writes.
+- Parity is fixed at 5% of the current snapshot and covers every regular file under `immich-server-backup/library/` plus that run's `config/config-YYYYMMDD-HHMMSS.zip`. Symlinks/special files and older config zips are intentionally excluded.
+- Selecting parity automatically enables rsync `--checksum`; check logs for the parity phase error if the backup completed with "success (with parity warning)". The primary backup files are still intact when only parity fails.
+- On the backup disk, parity files live at the **backup root** (`backup.par2`/`backup.vol*.par2`, or numbered sets `backup-001.par2`, … plus `backup-parity.txt`). Do not look inside `config/` for new parity sets.
+- Run verification/repair from the backup root (or set the PAR2 client's basepath there): `cd /path/to/immich-server-backup && par2 verify backup.par2 && par2 repair backup.par2`. For split sets, verify/repair every `backup-NNN.par2` index listed in `backup-parity.txt`; `.vol*.par2` files are recovery volumes, not indexes.
+- Repair may require free space or a writable filesystem. If the backup disk is read-only or full, copy the entire `immich-server-backup/` folder to writable local storage first and repair there.
+- A backup aborts before writing if managed root parity artifacts from a previous run cannot be removed, or if a canonical name is a symlink/non-regular file; remove or replace the offending root-level artifact and rerun.
+- If the config zip readme or docs are consulted on an older drive, earlier releases wrote config-only parity next to the zip inside `config/`; those files do not cover the current full-snapshot parity layout.
+
 ---
 
 ## Debugging tips for handlers & services

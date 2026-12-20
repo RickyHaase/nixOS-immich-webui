@@ -99,7 +99,7 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 	selectedDisk := r.FormValue("select-disk")
 	verifyChecksum := r.FormValue("verify-backup") == "true"
 	includeParity := r.FormValue("include-parity") == "true"
-	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum, "parity", includeParity)
+	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum || includeParity, "verifyRequested", verifyChecksum, "parity", includeParity)
 
 	// Validate disk selection
 	disks, err := system.GetEligibleDisks()

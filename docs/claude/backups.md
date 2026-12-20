@@ -31,8 +31,8 @@ Audience: contributors who will modify backup logic, handlers that surface backu
   - `CurrentFile` (string) — last observed file path
   - `StartTime` (time) — when the operation started
   - `ErrorMessage` (string) — non-empty when `Status == "error"`
-  - `VerifyChecksum` (bool) — whether `--checksum` was requested
-  - `ParityRequested` (bool) — whether optional par2 parity was requested
+  - `VerifyChecksum` (bool) — whether rsync `--checksum` verification is enabled (always true when parity is requested)
+  - `ParityRequested` (bool) — whether optional 5% par2 parity for the backup snapshot was requested
   - `ParityStatus` (string) — `not_requested`, `not_run`, `success`, or `failed`
   - `ParityError` (string) — details when `ParityStatus == "failed"`
 
@@ -50,37 +50,40 @@ Audience: contributors who will modify backup logic, handlers that surface backu
   - `ParityStatus` (`not_requested`|`not_run`|`success`|`failed`)
   - `ParityError` (string, omitted when empty)
 
-The canonical types are defined in `internal/services/backup.go` and persisted to the JSON file referenced by `BackupHistoryFile` (see `internal/config/paths_*`).
+The canonical types are defined in `internal/services/backup.go` and persisted to the JSON file referenced by `BackupHistoryFile` (see `internal/config/paths_*`). History entries do not record redundancy percentage/scope; entries written by earlier releases may reflect the predecessor config-only 10% parity, so the history UI labels them generically as `✓ generated` rather than asserting 5% full-snapshot coverage.
 
 ---
 
 ## High-level Backup Workflow
 
-1. User requests a backup via the UI (`POST /backup`). The handler validates request and disk selection, then asks `BackupService.StartBackup` to atomically claim the single backup slot and launch an asynchronous job. If a backup is already running, the claim fails with `ErrBackupInProgress` and the handler returns a conflict message. History updates are serialized with a mutex.
+1. User requests a backup via the UI (`POST /backup`). The handler validates the request and disk selection, then asks `BackupService.StartBackup` to atomically claim the single backup slot and launch an asynchronous job. `beginBackup` forces checksum verification (`VerifyChecksum = true`) whenever parity is requested, even if the Verify checkbox was unchecked, so one `--checksum` rsync pass verifies the copy before parity generation. If a backup is already running, the claim fails with `ErrBackupInProgress` and the handler returns a conflict message. History updates are serialized with a mutex.
    - Progressive enhancement: the form has `method="post" action="/backup"`. HTMX submissions receive an inline started/error fragment; non-JS submissions receive a `303 See Other` redirect to `/backupstatus`, which renders a full page that refreshes while a backup is active. The root page includes disk options inline and can refresh them via `/disks` without requiring JavaScript for the basic POST flow.
 2. `BackupService` launches a goroutine, sets `BackupState` to `preflight`, checks the selected partition's filesystem type against the allowlist, and validates host sources: library directory, required config files, and the newest DB dump in `/tank/immich/backups` (selected deterministically in Go).
 3. The service resolves the disk mount point via `lsblk`, mounts the disk with `udisksctl` only if needed, and remembers whether this run mounted it.
-4. Validate the mount point (canonicalize via `filepath.EvalSymlinks`, reject `/`, missing paths, and existing symlinks or non-directories at the backup root, `library/`, and `config/`), reject read-only mounts (`statfs` `ST_RDONLY`) with an actionable error, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump + optional parity reserve + 256 MiB margin vs. available bytes). The estimate is intentionally conservative and reserves the full library size even for repeat backups. If parity is requested, preflight also verifies `par2` (par2cmdline) is available. Any failure unmounts a disk this run mounted, records history once, clears the in-progress claim, and sets error state. No backup directories or files are created on unsupported or read-only targets.
+4. Validate the mount point (canonicalize via `filepath.EvalSymlinks`, reject `/`, missing paths, and existing symlinks or non-directories at the backup root, `library/`, and `config/`), reject read-only mounts (`statfs` `ST_RDONLY`) with an actionable error, create the flat backup root `<mountpoint>/immich-server-backup/`, probe writability, and run the space estimate (library size + DB dump/config payload + optional 5% parity reserve + 256 MiB margin vs. available bytes). The estimate is intentionally conservative and reserves the full library size even for repeat backups. If parity is requested, preflight also verifies `par2` (par2cmdline) is available. Any failure unmounts a disk this run mounted, records history once, clears the in-progress claim, and sets error state. No backup directories or files are created on unsupported or read-only targets.
+   - After preflight and before any snapshot writes, previously generated root-level parity files (`backup*.par2` and `backup-parity.txt`) are removed so an old set cannot appear to protect the new snapshot. Failure to inspect/remove a managed artifact (including symlinks or non-regular paths) aborts before config/library writes.
 5. Config backup phase:
    - Stage in an `os.MkdirTemp` directory (cleaned up on every path).
    - Gather essential files: `nixconfig.json`, `immich-config.json`, and the preflight-selected DB dump.
    - Add supplemental `.nix` files, `docker-compose.yml`, `.env`, and `readme.txt`.
    - Write `config/config-YYYYMMDD-HHMMSS.zip` to a temp file in the target directory and rename it into place.
-   - Mark progress 0–10% for this phase.
+   - Mark progress 5–10% while moving into this phase.
 6. Library backup phase:
    - Use `rsync -a --info=progress2 --delete` to mirror `/tank/immich/library/` into `<BackupRoot>/library/`.
-   - If `VerifyChecksum` is true, include `--checksum` (slower).
+   - If `VerifyChecksum` is true (explicitly requested or forced because parity was requested), include `--checksum` (slower).
    - Map rsync progress to global progress range 10–95%.
    - Parse `--info=progress2` output in real time to extract percent and `to-chk` counts; malformed progress lines are ignored.
    - Capture stderr and include a tail in the returned error and history if rsync fails.
-7. Optional parity phase (when requested):
-   - Runs only after rsync copy/verify succeeds and before unmount, inside `<BackupRoot>/config/`, next to the newly created `config-YYYYMMDD-HHMMSS.zip`.
-   - Generates a fixed 10% PAR2 recovery set (`config-YYYYMMDD-HHMMSS.zip.par2` plus `.vol*.par2` recovery files) via `par2 create -r10 -n1`. Existing `.par2` artifacts for the archive are refused, output files are checked to be regular files, and generated parity artifacts are cleaned up if generation fails.
-   - Scope is intentionally limited to the config/database archive (v1); `library/` files are not covered, which keeps runtime and storage cost bounded.
+7. Optional parity phase (when requested, runs only after rsync copy/verify exits successfully and before unmount):
+   - Scope is this backup snapshot only: every regular file under `<BackupRoot>/library/` plus this run's `config/config-YYYYMMDD-HHMMSS.zip`. No extra tarball is created, historical config zips and symlinks/special files are skipped, and no config-only `.par2` files are generated.
+   - A deterministic manifest of slash-separated paths relative to the backup root is built with `Lstat`/`WalkDir`, sorted, and passed to `par2 create -q -r5 @manifest` with the backup root as working directory (no `-n1`). Existing canonical artifacts are refused/removed, output files are checked to be regular files, and parity runs only after rsync succeeds.
+   - Redundancy is fixed at 5%. Normally this writes one set at the backup root: `backup.par2` plus `backup.vol*.par2` recovery volume(s).
+   - If the snapshot exceeds the safe per-set file count (20,000, kept below par2cmdline's 32,768 source-block limit), the sorted regular files are automatically split into numbered sets (`backup-001.par2`, `backup-002.par2`, …, each with matching `.vol*.par2` files), each at 5%. `backup-parity.txt` is generated with instructions listing every index and the exact verify/repair commands; total parity overhead remains approximately 5%.
+   - PAR2 outputs are staged under temporary names in the backup root and validated (regular index plus at least one regular recovery volume per set) before publishing canonical names (volumes first, indexes next, instructions last). Partial staged/published artifacts are cleaned up on failure.
    - Failure policy: if copy/verify succeeded but parity generation failed, the backup history entry stays `Status = success` with `ParityStatus = failed` and `ParityError` populated; the UI shows success with a parity warning because the primary backup artifacts are intact. If the backup fails before parity, requested parity is recorded as `not_run`.
-   - Recovery tool links (also in the config zip readme and restore doc): macOS [ModernPAR](https://github.com/smandable/ModernPAR), Windows [MultiPar](https://github.com/Yutaka-Sawada/MultiPar) or [QuickPar](http://quickpar.org.uk/), Linux [par2cmdline](https://github.com/Parchive/par2cmdline).
+   - Recovery tool links (also in the config zip readme, `backup-parity.txt`, and restore doc): macOS [ModernPAR](https://github.com/smandable/ModernPAR), Windows [MultiPar](https://github.com/Yutaka-Sawada/MultiPar) or [QuickPar](http://quickpar.org.uk/), Linux [par2cmdline](https://github.com/Parchive/par2cmdline).
 8. Unmount the disk only if this run mounted it; pre-mounted disks stay mounted. On failure, best-effort unmount runs only for disks mounted by this run and completes before history/error state is published.
-9. Update `backup-history.json` atomically, then set `Status = complete` (clearing `InProgress` while preserving parity fields so the completion/parity-warning fragment renders) or `error`. The UI polls the final status, shows the completion result briefly, then resets to `idle` after 2 seconds only if no newer backup has started.
+9. Update `backup-history.json` atomically, then set `Status = complete` (clearing `InProgress` while preserving parity fields so the completion/parity-warning fragment renders) or `error`. The UI polls the final status, shows the completion result briefly, then resets to `idle` after 2 seconds only if no newer backup has started. Completion/status text labels the live run's parity as 5% snapshot parity; idle history displays a generic `✓ generated` label so older entries from the prior config-only parity scheme are not mislabeled.
 
 ---
 
@@ -94,10 +97,11 @@ Rsync's `--info=progress2` prints lines like:
 Strategy:
 - Read rsync stdout/stderr line-by-line.
 - Use regex to find percentage and `to-chk` tokens.
-- Maintain two-phase mapping:
+- Maintain phase mapping:
   - Configs: 0–10% (deterministic steps)
   - Library: map rsync-provided percentage linearly into 10–95%
-  - Finalization/unmount: 95–100%
+  - Optional parity sets: 95–98%
+  - Finalization/unmount: 98–100% when parity ran, otherwise 95–100%
 
 Edge cases:
 - `--checksum` produces much slower output; percent advancement may stall — show "verifying" text and keep file counts fresh.
@@ -154,7 +158,8 @@ Failure modes:
   - Log with structured logging `slog.Error` including details and stack where useful.
   - Append a `BackupHistoryEntry` with `Status = failed` and `ErrorMessage`.
 - For user-facing messages, prefer short, actionable text (e.g., "Mount failed: permission denied").
-- Optional parity failures after a successful copy/verify are reported as success-with-warning: `BackupHistoryEntry.Status` remains `success`, `ParityStatus` is `failed`, and `ParityError` explains what happened. Missing `par2` is caught in preflight and fails the backup before writes with an actionable message.
+- Optional parity failures after a successful copy/verify are reported as success-with-warning: `BackupHistoryEntry.Status` remains `success`, `ParityStatus` is `failed`, and `ParityError` explains what happened. Missing `par2` is caught in preflight and fails the backup before writes with an actionable message. Selecting parity forces rsync `--checksum` verification even when the Verify checkbox is off.
+- Stale root parity cleanup failure (for example a symlink or directory named `backup.par2`/`backup-parity.txt`) is a pre-write failure so old parity cannot be mistaken for protection of the new snapshot. PAR2 generation failures clean up staged/partially published artifacts and do not invalidate the primary backup.
 
 ---
 
@@ -162,7 +167,7 @@ Failure modes:
 
 Testing recommendations:
 - Unit-test parsing logic for rsync lines and mapping to progress.
-- Unit-test mount-point/layout canonicalization and rejection of symlinked backup paths, parity path validation and par2 invocation with a fake `par2` script, complete-state parity-warning fragment rendering, and non-JS/full-page status responses; when `par2` is installed, the integration test generates parity, corrupts the archive, and verifies repair restores the original bytes.
+- Unit-test mount-point/layout canonicalization and rejection of symlinked backup paths, forced checksum when parity is requested, 5% space reserve, parity manifest construction (library regular files + current config zip, symlink/special skipping, deterministic ordering), automatic numbered-set splitting and instructions, staged validation/publication/cleanup, refusal/removal of stale or non-regular canonical artifacts, complete-state parity-warning/success fragment rendering, generic history parity labels, and non-JS/full-page status responses. When `par2` is installed, the integration test generates root-level parity for nested library files plus the config zip, corrupts the files, runs `par2 repair backup.par2` from the backup root, and verifies original bytes are restored.
 - Integration tests (manual or CI with loopback mounts) for:
   - Full backup with small sample library.
   - `--checksum` path for correctness and performance.

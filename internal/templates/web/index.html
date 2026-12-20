@@ -137,8 +137,8 @@
         <br><small>Uses file checksums to ensure bit-for-bit accuracy. Significantly slower but ensures perfect integrity.</small>
         <br>
         <input type="checkbox" name="include-parity" id="include-parity" value="true">
-        <label for="include-parity">Include parity data (10% par2) for config/database archive</label>
-        <br><small>Optional: writes .par2 recovery files next to the config/database zip to help repair corruption. Library files are not covered. Requires par2cmdline on the server.</small>
+        <label for="include-parity">Include parity data (5% PAR2) for the backed-up library and config/database archive</label>
+        <br><small>Optional: writes PAR2 recovery files at the backup root for every regular file in library/ and this run's config/database zip. Selecting parity automatically enables checksum verification. Requires par2cmdline on the server.</small>
         <br>
         <button id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
         <button id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>

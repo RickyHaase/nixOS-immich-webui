@@ -316,34 +316,33 @@ func findLatestDBDump(backupsDir string) (string, error) {
 }
 
 // estimateBackupSpace compares the expected backup size against free bytes on targetPath.
-// When includeParity is true, it reserves roughly 10% of the database dump size
-// for parity files protecting the config/database archive.
-func estimateBackupSpace(srcLibrary, dbDumpPath, targetPath string, includeParity bool) (required, available int64, err error) {
-	libraryBytes, err := directorySize(srcLibrary)
+// The snapshot consists of the mirrored library plus the config/database zip
+// payload (required configs, database dump, and supplemental .nix files).
+// When includeParity is true, it reserves 5% of that snapshot payload for
+// PAR2 files protecting it.
+func estimateBackupSpace(paths backupPaths, dbDumpPath, targetPath string, includeParity bool) (required, available int64, err error) {
+	libraryBytes, err := directorySize(paths.libraryDir)
 	if err != nil {
 		return 0, 0, err
 	}
 
-	dumpInfo, err := os.Stat(dbDumpPath)
+	payloadBytes, err := configPayloadSize(paths, dbDumpPath)
 	if err != nil {
-		return 0, 0, fmt.Errorf("cannot stat database dump %s: %w", dbDumpPath, err)
-	}
-	if !dumpInfo.Mode().IsRegular() {
-		return 0, 0, fmt.Errorf("database dump is not a regular file: %s", dbDumpPath)
+		return 0, 0, err
 	}
 
 	var parityReserve int64
 	if includeParity {
-		parityReserve = (dumpInfo.Size()*parityRedundancyPercent + 99) / 100
+		parityReserve = ((libraryBytes+payloadBytes)*parityRedundancyPercent + 99) / 100
 	}
-	required = libraryBytes + dumpInfo.Size() + parityReserve + backupSpaceMarginBytes
+	required = libraryBytes + payloadBytes + parityReserve + backupSpaceMarginBytes
 	available, err = availableBytes(targetPath)
 	if err != nil {
 		return 0, 0, err
 	}
 
 	if available < required {
-		details := fmt.Sprintf("%s library + %s database dump", formatBytes(libraryBytes), formatBytes(dumpInfo.Size()))
+		details := fmt.Sprintf("%s library + %s config/database payload", formatBytes(libraryBytes), formatBytes(payloadBytes))
 		if parityReserve > 0 {
 			details += fmt.Sprintf(" + %s parity reserve", formatBytes(parityReserve))
 		}
@@ -357,6 +356,42 @@ func estimateBackupSpace(srcLibrary, dbDumpPath, targetPath string, includeParit
 		)
 	}
 	return required, available, nil
+}
+
+// configPayloadSize estimates the uncompressed size of all files copied into
+// the config/database zip.
+func configPayloadSize(paths backupPaths, dbDumpPath string) (int64, error) {
+	required := []string{dbDumpPath}
+	for _, source := range paths.requiredConfigFiles() {
+		required = append(required, source.path)
+	}
+
+	var total int64
+	for _, path := range required {
+		info, err := os.Stat(path)
+		if err != nil {
+			return 0, fmt.Errorf("cannot stat config payload file %s: %w", path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return 0, fmt.Errorf("config payload file is not a regular file: %s", path)
+		}
+		total += info.Size()
+	}
+
+	// Supplemental .nix files are optional; backupConfigs skips ones it cannot
+	// copy, so the size estimate also ignores inaccessible entries.
+	nixFiles, err := filepath.Glob(filepath.Join(paths.nixDir, "*.nix"))
+	if err != nil {
+		return 0, fmt.Errorf("list supplemental nix files for space estimate: %w", err)
+	}
+	for _, path := range nixFiles {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		total += info.Size()
+	}
+	return total, nil
 }
 
 func directorySize(root string) (int64, error) {
