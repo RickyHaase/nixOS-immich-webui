@@ -30,7 +30,7 @@ in
 
   # Essential system packages
   environment.systemPackages = with pkgs; [
-    zip  # Required for backup functionality
+    par2cmdline  # Optional: generates 5% PAR2 parity for full backup snapshots (library + config archive)
   ];
 
   # Completely disable suspend/hibernate at the systemd level

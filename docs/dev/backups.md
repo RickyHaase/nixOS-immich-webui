@@ -4,22 +4,42 @@ This document describes the design constraints, current implementation, and futu
 
 ## Design Constraints
 
-1. **No Disk Formatting**: We will NOT format any disks. No data will ever be destroyed or overwritten except for that data which is in `[external drive]/immich-server-backups`.
+1. **No Disk Formatting**: We will NOT format any disks. No data will ever be destroyed or overwritten except for that data which is in `[external drive]/immich-server-backup`.
 
-2. **exFAT Only**: We will ONLY support exFAT formatted disks. This ensures that user data backed up to that disk will be accessible by them no matter what system they are connected to.
-   - This results in a tricky situation with the above requirement, but users will have to pre-format their disks as exFAT before backups will work. Instructions for this process will be included in documentation.
-   - NTFS and APFS will not mount, maybe ext4 or ZFS could work since the drivers are there but they will not be tested.
-   - I would like to eventually also have a ZFS-based backup solution but anyone who wants that can use the admin.nix file to configure syncoid.
+2. **Supported Writable Filesystems**: USB backup partitions must use a filesystem on an explicit allowlist of common Linux-usable types: exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, and APFS. Discovery uses the on-disk `fstype` reported by `lsblk`; backup preflight then requires the partition to mount and pass a read-only/writability check before any files are written. Unsupported filesystems and read-only mounts (common for APFS/HFS+ on Linux) are rejected with an actionable error and no partial backup. No disk is ever formatted.
+   - exFAT remains the recommended cross-platform choice for USB backup disks.
+   - NTFS works read-write when Linux has the `ntfs3` kernel driver or `ntfs-3g` available.
+   - ext2/3/4, XFS, and Btrfs work when the matching Linux kernel support is available, but are not natively readable on Windows/macOS.
+   - HFS+ and APFS depend on Linux driver/tooling availability; journaled HFS+ and typical APFS volumes mount read-only or fail to mount on Linux and are rejected at preflight unless a writable driver is present.
+   - vfat/FAT32 is intentionally excluded because its 4 GiB per-file limit can fail mid-backup for video libraries; use exFAT or NTFS instead.
+   - ZFS is not supported as a USB backup target. Anyone who wants a ZFS-based backup can configure syncoid in `admin.nix`.
 
-3. **Shared Usage**: Users are welcome to use the backup HDD for other things so long as `/immich-server-backups` is expected to be overwritten during system backups.
+3. **Shared Usage**: Users are welcome to use the backup HDD for other things so long as `/immich-server-backup` is expected to be overwritten during system backups.
 
 ## Current State of Backups
-- The webUI will display all exFAT partitions that are connected via USB as "eligible disks." It does not check for size, available space, or anything additional to know if a backup will work. Backups can be done alongside other data, the only data that will be overwritten is if there's existing data in /partitionRoot/immich-server-backup/library or immich-server-backup/config/config-yyyy-mm-dd.zip.
-- There is no progress checking, progress state, previous backup logs, backup verification, scheduling, or anything else that makes a decent backup system/UX. All that is currently developed is the simple rsync of the library folder and the copying and zipping of all other important config/data files.
+- The webUI displays USB partitions with a supported filesystem as "eligible disks" and shows each partition's filesystem type in the picker. Unsupported filesystems are hidden; read-only mounts fail preflight with an actionable error.
+- The backup writes only under `<mountpoint>/immich-server-backup/`:
+  - `library/` is a flat rsync mirror of `/tank/immich/library` (`--delete` is confined to this folder).
+  - `config/config-YYYYMMDD-HHMMSS.zip` contains the essential config files, the latest existing Immich DB dump from `/tank/immich/backups`, supplemental compose/env/nix files, and a restore readme.
+- Before writing, the mount point is canonicalized with `filepath.EvalSymlinks` and existing symlinks or non-directories at `immich-server-backup`, `library`, or `config` are rejected. Managed root parity files from previous runs are removed before writes; inability to inspect/remove them (including symlinks/non-regular files) aborts before writing, and parity generation refuses existing canonical `.par2` artifacts and checks generated files are regular.
+- Optional parity data (default off): checking "Include parity data (5% PAR2) for the backed-up library and config/database archive" generates PAR2 recovery set(s) for the current snapshot: every regular file under `<BackupRoot>/library/` plus this run's `config/config-YYYYMMDD-HHMMSS.zip`.
+  - Selecting parity automatically forces rsync checksum verification (`--checksum`) even when the Verify checkbox is unchecked, and parity runs only after rsync succeeds.
+  - Scope excludes historical config zips, adds no extra tarball, and skips symlinks/special files (deterministic sorted manifest via `Lstat`/`WalkDir`, passed as `@manifest`); no config-only `.par2` files are generated.
+  - Redundancy is fixed at 5% (`par2 create -q -r5 @manifest`, no `-n1`) from the backup root. Normal output is `backup.par2` plus `backup.vol*.par2` at the root, next to `library/` and `config/`. If the snapshot exceeds the safe set size (20,000 regular files, kept below par2cmdline's 32,768 source-block limit), regular files are automatically split into numbered sets `backup-001.par2`, `backup-002.par2`, … (each at 5%); generated `backup-parity.txt` lists every index with verify/repair commands. Total overhead remains approximately 5%.
+  - Preflight verifies `par2` (par2cmdline) is available when parity is requested and reserves 5% of the library + config/database payload size for parity output.
+  - Outputs are staged under temporary names at the backup root and validated (regular index plus at least one regular recovery volume per set) before publishing volumes, indexes, and instructions; partial staged/published artifacts are cleaned up on failure.
+  - Failure policy: if copy/verify succeeds but parity generation fails, the backup is recorded as `success` with `parityStatus: "failed"` and `parityError`; UI shows "success with parity warning" because the primary backup files are intact. If the backup fails before the parity step, requested parity is recorded as `not_run`.
+  - Recovery tool links: macOS ModernPAR (https://github.com/smandable/ModernPAR), Windows MultiPar (https://github.com/Yutaka-Sawada/MultiPar) or legacy QuickPar (http://quickpar.org.uk/), Linux par2cmdline (https://github.com/Parchive/par2cmdline). The same links are included in the config zip readme, `backup-parity.txt`, and restore doc.
+- Before mounting or copying, preflight checks verify the selected disk's filesystem type and mount readability/writability, the source library, latest DB dump, required config files, destination writability, and free space (library size + DB dump/config payload + optional 5% parity reserve + 256 MiB margin). The estimate is conservative and reserves the full library size even for repeat backups. Failures stop before writes and are reported in the UI and history with the failing phase.
+- Backup requests are single-flight in the service; a second request while one is active receives a conflict error. No-JS form submissions redirect to a full `/backupstatus` page that refreshes while active, while HTMX requests receive inline fragments.
+- The disk is mounted only if needed and unmounted only when the backup mounted it; a disk that was already mounted is left mounted.
+- Config staging uses an OS temp directory cleaned up on every exit path, and the zip is written to a temp file then renamed into place.
+- Backup history is stored in a JSON file with atomic writes (`0600` permissions, serialized updates), capped at 100 entries; corrupt history files are preserved as `.corrupt-<timestamp>` and a fresh file is started.
+- There is still no restore UI, scheduling, backup verification beyond rsync checksum progress, or historical log page.
 
 ## Backup UX
 
-1. Connect USB disk (pre-formatted exFAT).
+1. Connect USB disk (pre-formatted with a supported writable filesystem; exFAT recommended).
 2. Select disk from dropdown in admin webUI.
 3. Click Backup.
 4. Progress bar or modal of some sort needs to start and the backup button is unclickable.
@@ -31,10 +51,12 @@ This document describes the design constraints, current implementation, and futu
 3. A process is spawned to start the new backup.
   - The program needs to keep track that 1) there is a backup in progress and 2) the progress of the backup to report back to the UI when it checks in.
 4. The backup process does the following:
-  - Grabs the latest DB dump from Immich and moves it to /usbdisk/immich-server-backups/database (future improvement is to generate a new one at the time of backup request).
-  - Creates copies of all config files and zips them together into a file called config-yyyy-mm-dd.zip stored at /usbdisk/immich-server-backups/config.
-  - Performs an rsync of the Immich Library folder to /usbdisk/immich-server-backups/library.
-5. When done, sends an email or notification to the webUI and unmounts the disk.
+  - Runs preflight validation (disk filesystem type, read-only mount check, sources, latest DB dump, target writability, free space). Read-only or unsupported targets stop before any directories or files are created.
+  - Copies the latest DB dump from `/tank/immich/backups` into the config zip (future improvement is to generate a new one at the time of backup request).
+  - Copies all required config files and zips them with the DB dump into `config/config-YYYYMMDD-HHMMSS.zip` under `/usbdisk/immich-server-backup/`.
+  - Performs an rsync of the Immich library folder into `/usbdisk/immich-server-backup/library`.
+  - If parity was requested, forces checksum verification and after rsync succeeds generates 5% PAR2 recovery set(s) at the backup root for every regular file in `library/` plus this run's config zip (auto-splitting into numbered sets with `backup-parity.txt` instructions if the library is very large).
+5. When done, records history and unmounts the disk if the backup mounted it.
 
 ## MISC notes during dev
 
@@ -68,7 +90,7 @@ Need this function to get all eligible disks and return an array of disk objects
 
 Eligible disk:
 - Transport == USB
-- FSType == exFAT
+- FSType is in the USB backup allowlist defined in `internal/config/types.go` (exfat, ntfs, ext2, ext3, ext4, xfs, btrfs, hfsplus, apfs)
 
 Disk Object:
 ```
@@ -77,15 +99,16 @@ struct EligibleDisk {
     var size string
     var model string
     var name string
+    var filesystem string
 }
 ```
 
-Shell command from ChatGPT that works great:
+Historical shell equivalent (the real allowlist lives in `internal/config/types.go`):
 ```
 lsblk -J -o NAME,SIZE,FSTYPE,TRAN,MODEL,LABEL | jq -r '
   .blockdevices[] | select(.tran == "usb") as $disk |
-  $disk.children[]? | select(.fstype == "exfat") |
-  "\(.label // "No Label")" | \(.size) | \($disk.model) | \(.name)'
+  $disk.children[]? | select(.fstype | IN("exfat","ntfs","ext2","ext3","ext4","xfs","btrfs","hfsplus","apfs")) |
+  "\(.label // "No Label")" | \(.size) | \($disk.model) | \(.name) | \(.fstype)'
 ```
 
 #### Config files and DB backup
@@ -113,19 +136,19 @@ echo "For restore instructions, go to https://github.com/rickyhaase/nixos-immich
 ```
 zip and add to usb disk
 ```
-mkdir /run/media/root/Backup\ Disk/immich-server-backups/config
-zip -r "/run/media/root/Backup Disk/immich-server-backups/config/config-$(date +\%Y-\%m-\%d).zip" ~/tempconfig
+mkdir /run/media/root/Backup\ Disk/immich-server-backup/config
+zip -r "/run/media/root/Backup Disk/immich-server-backup/config/config-$(date +\%Y\%m\%d-\%H\%M\%S).zip" ~/tempconfig
 ```
 remove temp files
 ```
 rm -rf ~/tempconfig/*
 ```
 
-NOTE: this method only permits one backup per day to be saved - the zip file just gets overwritten by whatever the latest backup was… is this desired??
+NOTE: the implemented backup names zips with a timestamp (`config-YYYYMMDD-HHMMSS.zip`) so repeated runs do not overwrite an earlier archive.
 
 #### library backup
 ```
-rsync -a --info=progress2 --delete /tank/immich/library /run/media/root/Backup\ Disk/immich-server-backups/
+rsync -a --info=progress2 --delete /tank/immich/library/ /run/media/root/Backup\ Disk/immich-server-backup/library/
 ```
 NOTE: need to figure out how to pass progress to webUI
 
@@ -134,7 +157,7 @@ NOTE: need to figure out how to pass progress to webUI
 - Receive post request with device name
 - Run Get Disk Information
 - Compare received device name against eligible disks
-    - If no match, exit returning error for invalid request - disk DNE or is ineligible. Please use a USB disk with a partition formatted exFAT.
+    - If no match, exit returning error for invalid request - disk DNE or is ineligible. Please use a USB partition with a supported writable filesystem (exFAT recommended).
 - mount the disk
 - get the mount point
 - check if [mountpoint]/immich-server-backup exists

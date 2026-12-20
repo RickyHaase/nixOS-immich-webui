@@ -1,3 +1,5 @@
+{{define "disk_options"}}
 {{range .}}
-<option value={{.Identifier}}>{{.PartitionLabel}} ({{.PartitionSize}}) on {{.Model}}</option>
+<option value="{{.Identifier}}">{{if .PartitionLabel}}{{.PartitionLabel}}{{else}}No label{{end}} ({{.PartitionSize}}, {{.Filesystem}}) on {{.Model}}</option>
+{{end}}
 {{end}}

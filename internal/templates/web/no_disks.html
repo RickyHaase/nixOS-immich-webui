@@ -1,1 +1,3 @@
-<option>No eligible disks found</option>
+{{define "no_disks"}}
+<option value="">No eligible USB disks found. Supported filesystems: {{.SupportedFilesystems}} (must mount read-write; read-only mounts are rejected).</option>
+{{end}}

@@ -1,11 +1,17 @@
 package handlers
 
 import (
+	"bytes"
 	"embed"
+	"errors"
+	"fmt"
+	"html"
 	htmltemplate "html/template"
+	"io"
 	"log/slog"
 	"net/http"
 
+	"github.com/RickyHaase/nixOS-immich-webui/internal/config"
 	"github.com/RickyHaase/nixOS-immich-webui/internal/services"
 	"github.com/RickyHaase/nixOS-immich-webui/internal/system"
 )
@@ -40,7 +46,12 @@ func (h *BackupHandler) HandleGetDisks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := tmpl.Execute(w, nil); err != nil {
+		data := struct {
+			SupportedFilesystems string
+		}{
+			SupportedFilesystems: config.SupportedBackupFilesystemsLabel(),
+		}
+		if err := tmpl.ExecuteTemplate(w, "no_disks", data); err != nil {
 			slog.Error("| Error executing no disks template |", "err", err)
 			http.Error(w, "Failed to render disk list", http.StatusInternalServerError)
 			return
@@ -55,41 +66,46 @@ func (h *BackupHandler) HandleGetDisks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := tmpl.Execute(w, disks); err != nil {
+	if err := tmpl.ExecuteTemplate(w, "disk_options", disks); err != nil {
 		slog.Error("| Error executing disk options template |", "err", err)
 		http.Error(w, "Failed to render disk list", http.StatusInternalServerError)
 		return
 	}
 }
 
+// writeBackupError renders validation errors inline for HTMX requests (which
+// do not swap non-2xx responses by default) and as plain text otherwise.
+func writeBackupError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprintf(w, `<div style="padding: 10px; background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; border-radius: 4px; margin: 10px 0;"><strong>Backup request failed:</strong> %s</div>`, html.EscapeString(message))
+		return
+	}
+	http.Error(w, message, status)
+}
+
 // HandleBackup processes backup requests (starts backup in background)
 func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 	slog.Info("Received Backup Request")
 
-	// Check if backup is already in progress
-	state := h.backupService.GetState()
-	if state.InProgress {
-		slog.Warn("| Backup already in progress |")
-		http.Error(w, "A backup is already in progress. Please wait for it to complete.", http.StatusConflict)
-		return
-	}
-
 	err := r.ParseForm()
 	if err != nil {
 		slog.Error("| Error parsing backup form submission |", "err", err)
-		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
+		writeBackupError(w, r, http.StatusBadRequest, "Failed to parse form data")
 		return
 	}
 
 	selectedDisk := r.FormValue("select-disk")
 	verifyChecksum := r.FormValue("verify-backup") == "true"
-	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum)
+	includeParity := r.FormValue("include-parity") == "true"
+	slog.Debug("Selected disk", "disk", selectedDisk, "verify", verifyChecksum || includeParity, "verifyRequested", verifyChecksum, "parity", includeParity)
 
 	// Validate disk selection
 	disks, err := system.GetEligibleDisks()
 	if err != nil {
 		slog.Error("| Error getting eligible disks |", "err", err)
-		http.Error(w, "Error getting eligible disks", http.StatusInternalServerError)
+		writeBackupError(w, r, http.StatusInternalServerError, "Error getting eligible disks")
 		return
 	}
 
@@ -103,20 +119,26 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 
 	if !matchFound {
 		slog.Error("| Invalid disk selection |", "selectedDisk", selectedDisk)
-		http.Error(w, "Disk is not available for backups. Please refresh page and try again.", http.StatusBadRequest)
+		writeBackupError(w, r, http.StatusBadRequest, "Disk is not available for backups. Select a USB partition with a supported writable filesystem (exFAT recommended) and refresh the list.")
 		return
 	}
 
-	// Start backup in background goroutine
-	go func() {
-		slog.Info("Starting backup in background", "disk", selectedDisk, "verify", verifyChecksum)
-		_, err := h.backupService.BackupToUSB(selectedDisk, verifyChecksum)
-		if err != nil {
-			slog.Error("| Backup failed |", "err", err)
-		} else {
-			slog.Info("| Backup completed successfully |")
+	if err := h.backupService.StartBackup(selectedDisk, verifyChecksum, includeParity); err != nil {
+		if errors.Is(err, services.ErrBackupInProgress) {
+			slog.Warn("| Backup already in progress |")
+			writeBackupError(w, r, http.StatusConflict, "A backup is already in progress. Please wait for it to complete.")
+			return
 		}
-	}()
+		slog.Error("| Error starting backup |", "err", err)
+		writeBackupError(w, r, http.StatusInternalServerError, "Failed to start backup.")
+		return
+	}
+
+	// Non-JS form submissions land on the status page and auto-refresh there.
+	if r.Header.Get("HX-Request") != "true" {
+		http.Redirect(w, r, "/backupstatus", http.StatusSeeOther)
+		return
+	}
 
 	// Return immediately with "backup started" message that triggers status polling
 	htmlResponse := `<div style="padding: 10px; background: #d4edda; color: #155724; border: 1px solid #c3e6cb; border-radius: 4px; margin: 10px 0;"
@@ -125,7 +147,7 @@ func (h *BackupHandler) HandleBackup(w http.ResponseWriter, r *http.Request) {
 		The backup is now running in the background. Progress will be shown below.
 	</div>`
 
-	w.Header().Set("Content-Type", "text/html")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(htmlResponse))
 }
 
@@ -157,9 +179,24 @@ func (h *BackupHandler) HandleGetBackupStatus(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if err := tmpl.Execute(w, data); err != nil {
+	var fragment bytes.Buffer
+	if err := tmpl.Execute(&fragment, data); err != nil {
 		slog.Error("| Error executing backup status template |", "err", err)
 		http.Error(w, "Failed to render backup status", http.StatusInternalServerError)
 		return
 	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Header.Get("HX-Request") == "true" {
+		w.Write(fragment.Bytes())
+		return
+	}
+
+	// Non-JS fallback: full page that refreshes while a backup is active.
+	if state.InProgress || state.Status == "complete" {
+		w.Header().Set("Refresh", "2")
+	}
+	io.WriteString(w, `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Backup Status</title></head><body>`)
+	w.Write(fragment.Bytes())
+	io.WriteString(w, `<p><a href="/">Back to main</a></p></body></html>`)
 }

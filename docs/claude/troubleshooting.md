@@ -83,24 +83,26 @@ Checks and fixes:
 - Verify file ownership & modes:
 ```/dev/null/commands.md#L19-22
 ls -l /etc/nixos/nixconfig.json
-ls -l /tank/immich-config/
+ls -l /tank/immich/immich-config.json /tank/immich-compose/
 ```
 - Run operations as root or use the privilege separation pattern (run the main web process as unprivileged user and use a restricted helper/systemd unit for privileged commands).
 - Ensure the backup destination disk is writeable and not mounted read-only.
 
 ### 3) Backup fails to mount or disk not eligible
-Symptoms: Backup state goes to `error` quickly; history entry shows mount failure.
+Symptoms: Backup state goes to `error` quickly; history entry shows mount failure, unsupported filesystem, or read-only target.
 
 Checks and fixes:
-- Verify disk presence and partition type (`exFAT` expected):
+- Verify disk presence, filesystem type, and mount options. Supported filesystem types are exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, and APFS; the mount must be `rw` (read-only mounts, common for APFS/HFS+ on Linux, are rejected):
 ```/dev/null/commands.md#L23-27
 lsblk -f
 blkid
+findmnt -o TARGET,FSTYPE,OPTIONS
 udisksctl monitor
 ```
-- Attempt manual mount to replicate the failure.
+- Attempt manual mount to replicate the failure. For NTFS, make sure the NixOS host has a writable NTFS driver (`ntfs3` or `ntfs-3g`) available; for HFS+/APFS, Linux write support depends on installed drivers/tooling.
 - Check that `udisksctl` (or configured mount helper) is installed and works for automatic mounting.
-- Ensure the disk has sufficient free space.
+- Ensure the disk has sufficient free space. No formatting is performed by the app.
+- If the history reports a symlink refusal, remove or replace the symlinked `immich-server-backup`, `library`, or `config` path on the disk; backup paths must be real directories under the mount point.
 
 Look at `backup-history.json` and application logs for the specific mount error message.
 
@@ -137,7 +139,7 @@ Symptoms: Immich service status shows stopped, start fails.
 Checks and fixes:
 - Check docker / docker-compose logs in the Immich config folder:
 ```/dev/null/commands.md#L33-36
-cd /tank/immich-config/
+cd /tank/immich-compose/
 docker-compose ps
 docker-compose logs -f
 ```
@@ -155,6 +157,19 @@ sudo nixos-rebuild switch -I nixos-config=/etc/nixos/configuration.nix
 ```
 - Validate JSON config (`nixconfig.json`) fields and ensure `builtins.fromJSON` usage is correct in modular `.nix` files.
 
+### 8) Backup parity generation or repair issues
+Symptoms: backup succeeds with a parity warning, parity phase fails, or `par2 verify`/`repair` reports problems.
+
+Checks and fixes:
+- Confirm `par2` (par2cmdline) is installed on the server when parity is requested; missing `par2` fails preflight before writes.
+- Parity is fixed at 5% of the current snapshot and covers every regular file under `immich-server-backup/library/` plus that run's `config/config-YYYYMMDD-HHMMSS.zip`. Symlinks/special files and older config zips are intentionally excluded.
+- Selecting parity automatically enables rsync `--checksum`; check logs for the parity phase error if the backup completed with "success (with parity warning)". The primary backup files are still intact when only parity fails.
+- On the backup disk, parity files live at the **backup root** (`backup.par2`/`backup.vol*.par2`, or numbered sets `backup-001.par2`, … plus `backup-parity.txt`). Do not look inside `config/` for new parity sets.
+- Run verification/repair from the backup root (or set the PAR2 client's basepath there): `cd /path/to/immich-server-backup && par2 verify backup.par2 && par2 repair backup.par2`. For split sets, verify/repair every `backup-NNN.par2` index listed in `backup-parity.txt`; `.vol*.par2` files are recovery volumes, not indexes.
+- Repair may require free space or a writable filesystem. If the backup disk is read-only or full, copy the entire `immich-server-backup/` folder to writable local storage first and repair there.
+- A backup aborts before writing if managed root parity artifacts from a previous run cannot be removed, or if a canonical name is a symlink/non-regular file; remove or replace the offending root-level artifact and rerun.
+- If the config zip readme or docs are consulted on an older drive, earlier releases wrote config-only parity next to the zip inside `config/`; those files do not cover the current full-snapshot parity layout.
+
 ---
 
 ## Debugging tips for handlers & services
@@ -169,7 +184,7 @@ sudo nixos-rebuild switch -I nixos-config=/etc/nixos/configuration.nix
 ## How to reproduce reliably (recommended workflow)
 1. Switch to `-tags dev` and use `test/` fixture data.
 2. Run `go run -tags dev .` and exercise the UI or handlers with the same inputs you saw in production.
-3. For backups, create a small test dataset under `test/tank/immich/` and run backup flows so you can iterate quickly without affecting production disks.
+3. Minimal dev fixtures are included under `test/tank/immich/` (`library/` and a placeholder dump in `backups/`) so local preflight passes; add sample files there to exercise backup flows without touching production disks.
 
 ---
 

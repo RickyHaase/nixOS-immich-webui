@@ -127,18 +127,22 @@
     <!-- End of currently functional elements -->
 
     <h2>Backup to USB</h2>
-    <form id="backup-form">
+    <form id="backup-form" method="post" action="/backup">
         <label for="select-disk">Select Disk:</label>
         <select name="select-disk" id="select-disk" hx-get="/disks" hx-trigger="load">
-            <option>Loading disks...</option>
+            {{if .Disks}}{{template "disk_options" .Disks}}{{else}}{{template "no_disks" .}}{{end}}
         </select>
         <input type="checkbox" name="verify-backup" id="verify-backup" value="true">
         <label for="verify-backup">Verify backup integrity with checksums</label>
         <br><small>Uses file checksums to ensure bit-for-bit accuracy. Significantly slower but ensures perfect integrity.</small>
         <br>
+        <input type="checkbox" name="include-parity" id="include-parity" value="true">
+        <label for="include-parity">Include parity data (5% PAR2) for the backed-up library and config/database archive</label>
+        <br><small>Optional: writes PAR2 recovery files at the backup root for every regular file in library/ and this run's config/database zip. Selecting parity automatically enables checksum verification. Requires par2cmdline on the server.</small>
+        <br>
         <button id="refresh" type="button" hx-get="/disks" hx-target="#select-disk" hx-swap="innerHTML">Refresh List</button>
         <button id="start-backup" type="submit" hx-post="/backup" hx-target="#backup-result" hx-confirm="Are you sure you want to start the backup? This may take some time.">Start Backup</button>
-        <br><small>Select backup disk from list. In order for a disk to be eligible, it must be connected via USB and have a partition formatted exFAT.</small>
+        <br><small>Select a USB backup disk. Eligible disks are USB partitions with a supported filesystem ({{.SupportedFilesystems}}) that mounts read-write; read-only mounts are rejected before any files are written.</small>
 
         <!-- Backup result message (shows "Backup Started!" when backup begins) -->
         <div id="backup-result"></div>

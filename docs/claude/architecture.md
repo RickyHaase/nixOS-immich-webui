@@ -89,17 +89,17 @@ Below are the main `internal/` packages and their responsibilities.
     - Two main pages: `index.html` (home/backup/system dashboard) and `config.html` (configuration management).
     - Provide small reusable partials (status panels, forms, progress fragments, OAuth form).
   - Where to change: UI text, fragments used for HTMX partial updates.
-  - Key templates: `backup_status.html`, `backup_dashboard.html`, `email_form.html`, `ml_form.html`, `oauth_form.html`, `apply_success.html`, `save.html`.
+  - Key templates: `index.html`, `backup_status.html`, `disk_options.html`, `no_disks.html`, `email_form.html`, `ml_form.html`, `oauth_form.html`, `apply_success.html`, `save.html`.
 
 Build modes and paths
 - Two build modes are supported via Go build tags:
   - Development (`-tags dev`): uses `test/` directories and avoids touching system paths.
-  - Production (default): uses `/etc/nixos/`, `/tank/immich-config/`, and `./backup-history.json` (next to the binary).
+  - Production (default): uses `/etc/nixos/`, `/tank/immich/` + `/tank/immich-compose/`, and `./backup-history.json` (next to the binary).
 - Path constants live in `internal/config/paths_dev.go` and `internal/config/paths_prod.go`. Update these in one place to change deployment layout.
 
 State & concurrency
 - Config state: guarded by mutexes in the `config` package (`nixConfigMu`, `immichConfigMu`).
-- Backup state: stored in a `BackupState` structure with an RWMutex and exposed through service accessors (`GetState`, `setState`, `resetState`).
+- Backup state: stored in a `BackupState` structure with an RWMutex; `beginBackup` atomically claims the single in-progress slot, `setComplete` clears it while preserving parity fields, and `resetStateIfComplete` avoids wiping a newer run.
 - File-based history: history is persisted as a JSON file and pruned automatically; operations that write history perform file-IO and are serialized to avoid corruption.
 
 Integration points and extension points

@@ -23,6 +23,14 @@ func NewSystemHandler(templates embed.FS) *SystemHandler {
 	}
 }
 
+// rootPageData embeds the existing config fields and adds backup disk choices
+// so the form works without JavaScript before HTMX refreshes /disks.
+type rootPageData struct {
+	*config.NixConfig
+	Disks                []config.EligibleDisk
+	SupportedFilesystems string
+}
+
 // HandleRoot serves the main admin panel
 func (h *SystemHandler) HandleRoot(w http.ResponseWriter, r *http.Request) {
 	slog.Info("| Received Request at root |", "IP", r.Header.Get("X-Forwarded-For"))
@@ -37,14 +45,25 @@ func (h *SystemHandler) HandleRoot(w http.ResponseWriter, r *http.Request) {
 	// Convert to old format for template compatibility
 	cfg := cfgJSON.ToNixConfig()
 
-	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html")
+	disks, err := system.GetEligibleDisks()
+	if err != nil {
+		slog.Error("| Error loading eligible backup disks for root page |", "err", err)
+	}
+
+	data := rootPageData{
+		NixConfig:            cfg,
+		Disks:                disks,
+		SupportedFilesystems: config.SupportedBackupFilesystemsLabel(),
+	}
+
+	tmpl, err := htmltemplate.ParseFS(h.templates, "web/index.html", "web/oauth_form.html", "web/disk_options.html", "web/no_disks.html")
 	if err != nil {
 		slog.Error("| Error rendering template |", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	if err := tmpl.Execute(w, cfg); err != nil {
+	if err := tmpl.Execute(w, data); err != nil {
 		slog.Error("| Error executing root template |", "err", err)
 		http.Error(w, "Failed to render page", http.StatusInternalServerError)
 		return

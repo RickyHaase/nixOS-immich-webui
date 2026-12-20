@@ -149,7 +149,8 @@ References & files to inspect
   - `internal/templates/web/config.html` (configuration page)
 - Templates used for HTMX fragments:
   - `internal/templates/web/backup_status.html`
-  - `internal/templates/web/backup_dashboard.html`
+  - `internal/templates/web/disk_options.html`
+  - `internal/templates/web/no_disks.html`
   - `internal/templates/web/email_form.html`
   - `internal/templates/web/ml_form.html`
   - `internal/templates/web/oauth_form.html`
